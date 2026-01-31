@@ -5,14 +5,8 @@ from gui import GUI
 
 
 def main():
-    # Configuration - modify these parameters
-    config = Config(
-        host="192.168.30.2",  # MQTT broker host
-        port=1883,  # MQTT broker port
-        username="guy",  # MQTT username
-        password="kupelu9e",  # MQTT password
-        topics=["DvirHome/Messages", "DvirHome/log"]  # List of topics to subscribe
-    )
+    # Load configuration from config.ini
+    config = Config('config.ini')
 
     # Initialize components
     datastore = DataStore()

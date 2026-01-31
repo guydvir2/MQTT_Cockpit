@@ -26,46 +26,39 @@ class GUI:
         self.schedule_update()
 
     def setup_ui(self):
-        # Top frame for filters and info
+        # Top frame for filters
         top_frame = ttk.Frame(self.root, padding="5")
         top_frame.grid(row=0, column=0, sticky=(tk.W, tk.E), padx=5, pady=5)
 
-        # Filter frame (left side)
+        # Filter frame
         filter_frame = ttk.Frame(top_frame)
         filter_frame.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
+        # Subscription filter (FROM)
+        ttk.Label(filter_frame, text="From:").grid(row=0, column=0, padx=5)
+        self.from_var = tk.StringVar(value="All")
+        self.from_combo = ttk.Combobox(filter_frame, textvariable=self.from_var, width=25)
+        self.from_combo['values'] = ["All"] + self.subscribed_topics
+        self.from_combo.grid(row=0, column=1, padx=5)
+
         # Topic filter
-        ttk.Label(filter_frame, text="Topic:").grid(row=0, column=0, padx=5)
+        ttk.Label(filter_frame, text="Topic:").grid(row=0, column=2, padx=5)
         self.topic_var = tk.StringVar(value="All")
         self.topic_combo = ttk.Combobox(filter_frame, textvariable=self.topic_var, width=30)
-        self.topic_combo.grid(row=0, column=1, padx=5)
+        self.topic_combo.grid(row=0, column=3, padx=5)
 
         # Date filters
-        ttk.Label(filter_frame, text="From:").grid(row=0, column=2, padx=5)
+        ttk.Label(filter_frame, text="Date From:").grid(row=0, column=4, padx=5)
         self.start_date = tk.Entry(filter_frame, width=12)
-        self.start_date.grid(row=0, column=3, padx=5)
+        self.start_date.grid(row=0, column=5, padx=5)
 
-        ttk.Label(filter_frame, text="To:").grid(row=0, column=4, padx=5)
+        ttk.Label(filter_frame, text="To:").grid(row=0, column=6, padx=5)
         self.end_date = tk.Entry(filter_frame, width=12)
-        self.end_date.grid(row=0, column=5, padx=5)
+        self.end_date.grid(row=0, column=7, padx=5)
 
         # Buttons
-        ttk.Button(filter_frame, text="Apply Filter", command=self.apply_filter).grid(row=0, column=6, padx=5)
-        ttk.Button(filter_frame, text="Clear", command=self.clear_filter).grid(row=0, column=7, padx=5)
-
-        # Info panel (right side of top frame)
-        info_frame = ttk.LabelFrame(top_frame, text="", relief=tk.GROOVE, borderwidth=2)
-        info_frame.pack(side=tk.RIGHT, padx=10)
-
-        self.datetime_var = tk.StringVar(value="")
-        self.uptime_var = tk.StringVar(value="Uptime: 00:00:00")
-
-        info_inner = ttk.Frame(info_frame)
-        info_inner.pack(padx=10, pady=5)
-
-        ttk.Label(info_inner, textvariable=self.datetime_var, font=('Arial', 10, 'bold')).pack(side=tk.LEFT, padx=5)
-        ttk.Label(info_inner, text="|", font=('Arial', 10)).pack(side=tk.LEFT, padx=2)
-        ttk.Label(info_inner, textvariable=self.uptime_var, font=('Arial', 9)).pack(side=tk.LEFT, padx=5)
+        ttk.Button(filter_frame, text="Apply Filter", command=self.apply_filter).grid(row=0, column=8, padx=5)
+        ttk.Button(filter_frame, text="Clear", command=self.clear_filter).grid(row=0, column=9, padx=5)
 
         # Message list (Treeview)
         tree_frame = ttk.Frame(self.root)
@@ -95,10 +88,21 @@ class GUI:
         tree_frame.columnconfigure(0, weight=1)
         tree_frame.rowconfigure(0, weight=1)
 
-        # Status bar
+        # Status bar with info on right
+        status_frame = ttk.Frame(self.root)
+        status_frame.grid(row=2, column=0, sticky=(tk.W, tk.E))
+
         self.status_var = tk.StringVar(value="Ready")
-        status_bar = ttk.Label(self.root, textvariable=self.status_var, relief=tk.SUNKEN)
-        status_bar.grid(row=2, column=0, sticky=(tk.W, tk.E))
+        self.datetime_var = tk.StringVar(value="")
+        self.uptime_var = tk.StringVar(value="Uptime: 00:00:00")
+
+        ttk.Label(status_frame, textvariable=self.status_var, relief=tk.SUNKEN, anchor=tk.W).pack(side=tk.LEFT,
+                                                                                                  fill=tk.BOTH,
+                                                                                                  expand=True)
+        ttk.Label(status_frame, textvariable=self.datetime_var, relief=tk.SUNKEN, anchor=tk.CENTER, width=20).pack(
+            side=tk.RIGHT)
+        ttk.Label(status_frame, textvariable=self.uptime_var, relief=tk.SUNKEN, anchor=tk.CENTER, width=18).pack(
+            side=tk.RIGHT)
 
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(1, weight=1)
@@ -163,7 +167,10 @@ class GUI:
             self.topic_var.set("All")
 
         # Only auto-refresh if no filter active
-        if self.topic_var.get() == "All" and not self.start_date.get() and not self.end_date.get():
+        if (self.from_var.get() == "All" and
+                self.topic_var.get() == "All" and
+                not self.start_date.get() and
+                not self.end_date.get()):
             self.display_messages(self.datastore.messages)
 
         # Update status
@@ -171,16 +178,26 @@ class GUI:
         self.status_var.set(f"Subscribed: {topics_str} | Total messages: {len(self.datastore.messages)}")
 
     def apply_filter(self):
+        from_topic = self.from_var.get()
+        from_topics = None if from_topic == "All" else [from_topic]
+
         topic = self.topic_var.get()
         topics = None if topic == "All" else [topic]
 
         start = self.parse_date(self.start_date.get())
         end = self.parse_date(self.end_date.get())
 
-        filtered = self.datastore.filter(topics=topics, start_date=start, end_date=end)
+        # Filter by subscription first
+        filtered = self.datastore.messages
+        if from_topics:
+            filtered = [m for m in filtered if m.get('from_topic') in from_topics]
+
+        # Then apply other filters
+        filtered = self.datastore.filter_list(filtered, topics=topics, start_date=start, end_date=end)
         self.display_messages(filtered)
 
     def clear_filter(self):
+        self.from_var.set("All")
         self.topic_var.set("All")
         self.start_date.delete(0, tk.END)
         self.end_date.delete(0, tk.END)

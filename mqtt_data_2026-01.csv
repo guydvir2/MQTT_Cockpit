@@ -34,3 +34,6 @@ Timestamp,From,Topic,Message
 2026-01-31T03:05:43,DvirHome/Messages,DvirHome/pwrPlugs/laptop,"[Status]: [SW#0] name: [iPhone] state: [On] timeout: [05:00:00], elapsed: [01:54:32], remain: [03:05:27], triggered: [Button]"
 2026-01-31T03:05:43,DvirHome/Messages,DvirHome/alarmMonitor,Status: [armed_home]
 2026-01-31T03:05:43,DvirHome/Messages,DvirHome/Lights/1Floors/IslnLED,"[Status]: [SW#0] name: [LEDstrip] state: [On] timeout: [12:00:00], elapsed: [00:00:09], remain: [09:20:22], triggered: [MQTT], Power: [30%]"
+2026-01-31T03:16:56,DvirHome/Messages,DvirHome/pwrPlugs/laptop,"[Status]: [SW#0] name: [iPhone] state: [On] timeout: [05:00:00], elapsed: [02:05:44], remain: [02:54:15], triggered: [Button]"
+2026-01-31T03:16:56,DvirHome/Messages,DvirHome/alarmMonitor,Status: [armed_home]
+2026-01-31T03:16:56,DvirHome/Messages,DvirHome/Lights/1Floors/IslnLED,"[Status]: [SW#0] name: [LEDstrip] state: [On] timeout: [12:00:00], elapsed: [00:00:26], remain: [09:09:10], triggered: [MQTT], Power: [30%]"
