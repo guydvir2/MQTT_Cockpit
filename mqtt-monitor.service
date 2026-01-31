@@ -1,0 +1,16 @@
+[Unit]
+Description=MQTT Monitor
+After=network.target
+
+[Service]
+Type=simple
+User=YOUR_USERNAME
+WorkingDirectory=/home/YOUR_USERNAME/mqtt_monitor
+Environment="DISPLAY=:0"
+Environment="XAUTHORITY=/home/YOUR_USERNAME/.Xauthority"
+ExecStart=/usr/bin/python3 /home/YOUR_USERNAME/mqtt_monitor/main.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
