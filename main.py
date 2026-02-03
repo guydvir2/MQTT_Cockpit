@@ -12,7 +12,7 @@ def main():
     mqtt_client.connect()
     mqtt_client.start()
     
-    gui = GUI(datastore, subscribed_topics=config.topics, auto_save_file="mqtt_data")
+    gui = GUI(datastore, subscribed_topics=config.topics, auto_save_file="mqtt_data", mqtt_client=mqtt_client)
     
     try:
         gui.run()

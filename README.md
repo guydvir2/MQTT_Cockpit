@@ -5,7 +5,9 @@ Complete IoT MQTT monitoring application with GUI.
 ## Features
 - Real-time MQTT message monitoring
 - Filter by subscription, topic, and date range
-- Auto-save to monthly CSV files
+- Send MQTT messages directly from the GUI
+- Connection status indicator (green/red light)
+- Auto-save to monthly CSV files in logs/ folder
 - Alternating row colors for readability
 - Auto-reconnect on connection loss
 - Clock and uptime display
@@ -34,6 +36,14 @@ topics = topic1, topic2
 python3 main.py
 ```
 
+## File Storage
+
+All log files are automatically saved to the `logs/` folder:
+- Monthly received messages: `logs/mqtt_data_YYYY-MM.csv`
+- Sent messages log: `logs/sent_messages.log`
+- Connection events log: `logs/connection_events.log`
+- The logs folder is created automatically if it doesn't exist
+
 ## Autostart on Raspberry Pi
 
 1. Edit mqtt-monitor.service and replace YOUR_USERNAME with your actual username
@@ -57,12 +67,16 @@ sudo systemctl status mqtt-monitor.service
 
 ## File Format
 
-Messages are saved to monthly CSV files: `mqtt_data_YYYY-MM.csv`
+Messages are saved to monthly CSV files: `logs/mqtt_data_YYYY-MM.csv`
 
 Columns: Timestamp, From (subscription), Topic, Message
 
 ## Message Format
 
-Expected format: `[timestamp][topic] message content`
+Supported formats:
+1. `[timestamp][topic] message content`
+2. `[timestamp] Topic[topic] message content`
 
-Example: `[2026-01-31 02:03:39] [DvirHome/alarmMonitor] Status: [armed_home]`
+Examples: 
+- `[2026-01-31 02:03:39][DvirHome/alarmMonitor] Status: [armed_home]`
+- `[2026-01-31T10:49:13] Topic[DvirHome/Windows/1Floors/ParentsBath] IP[192.168.30.14]`

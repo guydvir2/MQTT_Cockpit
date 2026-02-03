@@ -53,6 +53,16 @@ class MQTTClient:
         self.client.loop_start()
         self.client.reconnect_delay_set(min_delay=1, max_delay=60)
     
+    def publish(self, topic, message):
+        """Publish a message to a topic"""
+        if not self.connected:
+            raise Exception("Not connected to MQTT broker")
+        
+        result = self.client.publish(topic, message)
+        if result.rc != 0:
+            raise Exception(f"Publish failed with return code {result.rc}")
+        return result
+    
     def stop(self):
         self.client.loop_stop()
         self.client.disconnect()
