@@ -8,10 +8,13 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse
+import csv
+import io
+
+from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import __author__, __version__
+from . import __author__, __build__, __version__
 from .mqtt_bridge import MqttBridge
 from .parser import parse
 from .ratewatch import RateWatch
@@ -168,7 +171,7 @@ def create_app(settings: Settings | None = None, *, with_mqtt: bool = True, stor
 
     @app.get("/api/version")
     def version():
-        return {"name": "MQTT Cockpit", "version": __version__, "designed_by": __author__}
+        return {"name": "MQTT Cockpit", "version": __version__, "build": __build__, "designed_by": __author__}
 
     @app.get("/api/messages")
     def messages(topic: str | None = None, source: str | None = None, q: str | None = None,
@@ -176,6 +179,19 @@ def create_app(settings: Settings | None = None, *, with_mqtt: bool = True, stor
                  before_id: int | None = None, limit: int = 200):
         return hub().store.query(topic=topic, source=source, q=q, since=since, until=until,
                                  before_id=before_id, limit=limit)
+
+    @app.get("/api/export.csv")
+    def export_csv(topic: str | None = None, source: str | None = None, q: str | None = None,
+                   since: float | None = None, until: float | None = None, limit: int = 2000):
+        rows = hub().store.query(topic=topic, source=source, q=q, since=since, until=until, limit=limit)
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["Timestamp", "From", "Topic", "Message"])
+        for r in reversed(rows):
+            w.writerow([time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(r["ts"])), r["source"], r["topic"], r["message"]])
+        name = time.strftime("mqtt_cockpit_%Y%m%d_%H%M.csv")
+        return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
+                                 headers={"Content-Disposition": f"attachment; filename={name}"})
 
     @app.get("/api/topics")
     def topics(since: float | None = None):
@@ -228,7 +244,7 @@ def create_app(settings: Settings | None = None, *, with_mqtt: bool = True, stor
         page = Path(__file__).parent / "web" / "index.html"
         if page.exists():
             return page.read_text(encoding="utf-8")
-        return (f"<h1>MQTT Cockpit {__version__}</h1><p>Backend is running. Web UI arrives in step A3. "
+        return (f"<h1>MQTT Cockpit {__version__}</h1><p>Backend is running. Web UI file missing. "
                 f"Try the <a href='/docs'>API docs</a>.</p><p><i>Designed by {__author__}</i></p>")
 
     return app

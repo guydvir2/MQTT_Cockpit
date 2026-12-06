@@ -89,7 +89,8 @@ class RateWatch:
         new = []
         rate = len(st.times)
         if rate > self._limit(st):
-            new += self._raise(topic, "flood", now, rate=rate, normal=round(st.baseline, 1))
+            new += self._raise(topic, "flood", now, rate=rate,
+                               normal=round(st.baseline, 1) if st.minutes_seen >= WARMUP_MIN else None)
         elif (topic, "flood") in self._active:
             self._active[(topic, "flood")]["rate"] = rate
         if st.repeat_count >= self.repeat_threshold:

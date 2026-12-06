@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#11151C">
+<title>MQTT Cockpit</title>
+<style>
+:root{
+  --bg:#0E1116;--panel:#11151C;--card:#161B22;--line:#232A35;--line2:#30363D;--hover:#1C2330;
+  --fg:#E6EDF3;--fg2:#C9D1D9;--dim:#8B949E;--accent:#2DD4BF;--accent2:#5EEAD4;--accentBg:#0F2622;--sel:#16302C;
+  --topic:#7DD3FC;--red:#F87171;--redBg:#2A1517;--amber:#F0B429;--amberBg:#2A2410;--violet:#A78BFA;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--fg);font:14px/1.4 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.mono{font-family:var(--mono)}
+.dim{color:var(--dim)}
+.app{min-height:100vh;display:flex;flex-direction:column}
+
+/* header */
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
+.brand{display:flex;align-items:center;gap:10px}
+.brand h1{margin:0;font-size:18px;font-weight:700;letter-spacing:-.01em}
+.ver{font-family:var(--mono);font-size:11px;padding:2px 6px;border-radius:4px;border:1px solid var(--line2);color:var(--dim)}
+.pill{display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;border:1px solid var(--accent);background:var(--accentBg)}
+.pill .dot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.pill b{color:var(--accent);font-weight:600}
+.pill.down{border-color:var(--red);background:var(--redBg)}
+.pill.down .dot{background:var(--red);animation:blink 1s infinite}
+.pill.down b{color:var(--red)}
+@keyframes blink{50%{opacity:.3}}
+.stats{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.stat{padding:6px 12px;border-radius:8px;background:var(--card);border:1px solid var(--line)}
+.stat span{color:var(--dim);font-size:12px}
+.stat b{font-family:var(--mono);font-weight:600}
+.warn{color:var(--amber)}
+
+/* layout */
+.body{display:flex;flex-wrap:wrap;flex:1;min-height:0}
+nav{flex:1 1 230px;max-width:290px;padding:16px 12px;border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;gap:2px}
+main{flex:999 1 560px;min-width:0;padding:18px 22px;display:flex;flex-direction:column;gap:14px}
+aside{flex:1 1 300px;max-width:400px;padding:18px;border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;gap:18px}
+.label{font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--dim);margin:0}
+section+section{padding-top:18px;border-top:1px solid var(--line)}
+
+/* topics */
+.tbtn{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:34px;padding:0 10px;border-radius:6px;border:0;background:transparent;color:var(--fg2);text-align:left;font-size:13px;width:100%}
+.tbtn:hover{background:var(--hover)}
+.tbtn.on{background:var(--sel);color:var(--accent2);font-weight:600}
+.tbtn .n{font-family:var(--mono);font-size:12px;color:var(--dim)}
+.tbtn .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tbtn .hot{width:7px;height:7px;border-radius:50%;background:var(--red);flex:none}
+.navfoot{margin-top:auto;padding:12px 8px 0;border-top:1px solid var(--line);font-size:12px;color:var(--dim);line-height:1.6}
+
+/* rate watch */
+.rw{display:flex;flex-wrap:wrap;gap:10px}
+.rwc{flex:1 1 220px;padding:11px 14px;border-radius:10px;border:1px solid var(--accent);background:var(--accentBg);display:flex;flex-direction:column;gap:3px;cursor:pointer;text-align:left}
+.rwc .h{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--accent2)}
+.rwc .h i{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.rwc.red{border-color:var(--red);background:var(--redBg)}.rwc.red .h{color:#FCA5A5}.rwc.red .h i{background:var(--red)}
+.rwc.yellow{border-color:var(--amber);background:var(--amberBg)}.rwc.yellow .h{color:#FCD34D}.rwc.yellow .h i{background:var(--amber)}
+.rwc .t{font-family:var(--mono);font-size:12px;color:var(--topic);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* toolbar */
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.search{flex:1 1 260px;display:flex;align-items:center;gap:8px;padding:0 12px;min-height:40px;border-radius:8px;background:var(--card);border:1px solid var(--line2)}
+.search input{flex:1;background:transparent;border:0;outline:0;min-width:0}
+.seg{display:flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.seg button{min-height:40px;min-width:46px;border:0;background:var(--card);color:var(--fg2);font-size:13px}
+.seg button.on{background:var(--accent);color:#04201C;font-weight:700}
+.btn{min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line2);background:transparent;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:var(--fg)}
+.btn:hover{background:var(--hover)}
+.btn.paused{border-color:var(--amber);background:var(--amberBg);color:var(--amber);font-weight:600}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--sel);color:var(--accent2);font-size:12px;border:0}
+
+/* table */
+.tbl{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel)}
+.scroll{overflow-x:auto}
+.grid{display:grid;grid-template-columns:150px minmax(140px,240px) minmax(0,1fr);gap:16px;align-items:center;min-width:620px}
+.thead{padding:10px 16px;font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--dim);border-bottom:1px solid var(--line);background:var(--card)}
+.row{padding:10px 16px;border-bottom:1px solid var(--hover);cursor:pointer}
+.row:hover{background:var(--hover)}
+.row.sel{background:var(--sel);box-shadow:inset 3px 0 0 var(--accent)}
+.row.new{animation:flash 1.2s ease-out}
+@keyframes flash{from{background:#17403A}to{background:transparent}}
+.row .ts{font-family:var(--mono);font-size:12px;color:var(--dim)}
+.row .tp{font-family:var(--mono);font-size:12px;color:var(--topic);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .ms{display:flex;gap:8px;align-items:center;min-width:0}
+.row .ms span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{flex:none;font-size:10px;font-weight:700;letter-spacing:.05em;padding:2px 6px;border-radius:4px;border:1px solid currentColor}
+.empty{padding:40px;text-align:center;color:var(--dim)}
+.more{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px;color:var(--dim);flex-wrap:wrap}
+
+/* detail + publish */
+.dtopic{font-family:var(--mono);font-size:13px;color:var(--topic);word-break:break-all}
+pre{margin:0;padding:12px;border-radius:8px;background:#0B0E13;border:1px solid var(--line);font:12px/1.6 var(--mono);white-space:pre-wrap;word-break:break-all;max-height:260px;overflow:auto}
+.row2{display:flex;gap:8px;flex-wrap:wrap}
+.row2 .btn{flex:1;min-height:36px;justify-content:center}
+label.f{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--dim)}
+label.f input{min-height:38px;padding:0 10px;border-radius:8px;background:var(--card);border:1px solid var(--line2);font:12px var(--mono);color:var(--fg)}
+.qp{min-height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line2);background:var(--card);font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.send{min-height:44px;border-radius:8px;border:0;background:var(--accent);color:#04201C;font-weight:700}
+.send:disabled{opacity:.5;cursor:not-allowed}
+.bar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:#1F2937}
+.bar span{display:block;height:100%}
+.axis{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--dim)}
+
+footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:8px 20px;border-top:1px solid var(--line);background:var(--panel);font-size:12px;color:var(--dim)}
+footer i{font-style:italic}
+.toast{position:fixed;bottom:48px;left:50%;transform:translateX(-50%);padding:10px 16px;border-radius:8px;background:var(--card);border:1px solid var(--line2);box-shadow:0 8px 24px #0008;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+.toast.show{opacity:1}
+.toast.err{border-color:var(--red);color:#FCA5A5}
+
+@media (max-width:760px){
+  header{position:static;padding:10px 14px}
+  .stats{margin-left:0}
+  nav,aside{max-width:none;border:0;border-bottom:1px solid var(--line)}
+  nav{max-height:220px;overflow:auto}
+  main{padding:14px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2DD4BF" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 16 0"/><path d="M7.5 12a4.5 4.5 0 0 1 9 0"/><circle cx="12" cy="12" r="1.5" fill="#2DD4BF"/><path d="M12 14v6"/></svg>
+    <h1>MQTT Cockpit</h1><span class="ver" id="ver">v…</span>
+  </div>
+  <div class="pill down" id="conn" role="status" aria-live="polite"><span class="dot"></span><b id="connLabel">Connecting…</b><span class="mono dim" style="font-size:12px" id="broker"></span></div>
+  <div class="stats">
+    <div class="stat"><span>Msgs / min </span><b id="rate">0</b></div>
+    <div class="stat"><span>Uptime </span><b id="uptime">–</b></div>
+    <div class="stat"><span>Drops 24h </span><b id="drops">0</b></div>
+  </div>
+</header>
+
+<div class="body">
+<nav aria-label="Topics">
+  <p class="label" style="padding:0 8px 8px">TOPICS</p>
+  <div id="topics"></div>
+  <div class="navfoot"><span id="total">0</span> messages stored<br>Subscribed: <span id="subs" class="mono"></span></div>
+</nav>
+
+<main>
+  <section aria-label="Rate watch" style="display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h2 class="label">RATE WATCH</h2><span class="dim" style="font-size:12px">re-trigger loops and floods vs. each topic's normal rate</span></div>
+    <div class="rw" id="rw"></div>
+  </section>
+
+  <div class="tools">
+    <label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8B949E" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" aria-label="Search messages" placeholder="Search payload or topic…   ( / )" autocomplete="off"></label>
+    <div class="seg" role="group" aria-label="Time range" id="ranges"></div>
+    <button class="btn" id="pause" aria-pressed="false">Pause</button>
+    <a class="btn" id="export" href="/api/export.csv" download>Export CSV</a>
+  </div>
+  <div id="filters" class="row2" style="gap:6px"></div>
+
+  <div class="tbl"><div class="scroll">
+    <div class="grid thead"><span>TIME</span><span>TOPIC</span><span>MESSAGE</span></div>
+    <div id="rows"></div>
+  </div></div>
+  <div class="more"><span id="shown"></span><button class="btn" id="older" style="min-height:32px">Load older</button></div>
+</main>
+
+<aside>
+  <section style="display:flex;flex-direction:column;gap:10px">
+    <h2 class="label">MESSAGE DETAIL</h2>
+    <div id="detail" class="dim" style="font-size:13px">Select a message to see the raw payload.</div>
+  </section>
+  <section style="display:flex;flex-direction:column;gap:10px">
+    <h2 class="label">PUBLISH</h2>
+    <form id="pub" style="display:flex;flex-direction:column;gap:10px">
+      <label class="f">Topic<input id="ptopic" list="topiclist" required autocomplete="off" placeholder="DvirHome/…"></label>
+      <datalist id="topiclist"></datalist>
+      <label class="f">Payload<input id="ppay" autocomplete="off" placeholder="e.g. up"></label>
+      <div class="row2" id="quick" style="gap:6px"></div>
+      <button class="send" id="sendBtn" type="submit">Send message</button>
+    </form>
+  </section>
+  <section style="display:flex;flex-direction:column;gap:8px">
+    <h2 class="label">CONNECTION · LAST 24H</h2>
+    <div class="bar" id="bar" role="img" aria-label="Connection timeline"></div>
+    <div class="axis" id="axis"></div>
+    <div class="dim" style="font-size:12px" id="connSum"></div>
+  </section>
+</aside>
+</div>
+
+<footer><span class="mono" id="build">MQTT Cockpit</span><i>Designed by Guy Dvir</i></footer>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const RANGES = [["15m", 900], ["1h", 3600], ["24h", 86400], ["7d", 604800], ["All", 0]];
+const MAX_ROWS = 1000;
+
+const S = {
+  rows: [], sel: null, paused: false, pending: 0, filter: { topic: null, source: null }, q: "", range: "24h",
+  connected: false, rwAll: false, recv: [], alerts: new Map(), topics: [], stats: null, ws: null, wsTry: 0,
+};
+
+/* ---------- helpers ---------- */
+const pad = (n) => String(n).padStart(2, "0");
+function fmtTs(t) { const d = new Date(t * 1000); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; }
+function fmtDur(s) { s = Math.max(0, Math.round(s)); const d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60);
+  return d ? `${d}d ${pad(h)}:${pad(m)}` : `${pad(h)}:${pad(m)}:${pad(s%60)}`; }
+function short(t) { return t.replace(/^DvirHome\//, ""); }
+function toast(msg, err) { const t = $("toast"); t.textContent = msg; t.className = "toast show" + (err ? " err" : ""); clearTimeout(toast.h); toast.h = setTimeout(() => t.className = "toast", 2500); }
+async function api(path, opts) { const r = await fetch(path, opts); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText); return r.json(); }
+
+const KINDS = [
+  [/alert|alarm|fail|error|open while/i, "ALERT", "var(--red)"],
+  [/boot|restart|reboot|online|offline/i, "BOOT", "var(--amber)"],
+  [/status/i, "STATUS", "var(--accent)"],
+  [/\bip\[|ip:/i, "IP", "var(--violet)"],
+  [/\b(on|off|up|down|open|close|stop)\b/i, "CMD", "var(--dim)"],
+];
+function kind(m) { for (const [rx, k, c] of KINDS) if (rx.test(m.message)) return [k, c]; return m.parsed ? null : ["RAW", "var(--dim)"]; }
+
+function sinceTs() { const sec = RANGES.find((r) => r[0] === S.range)[1]; return sec ? Date.now()/1000 - sec : null; }
+function params(extra = {}) {
+  const p = new URLSearchParams();
+  if (S.filter.topic) p.set("topic", S.filter.topic);
+  if (S.filter.source) p.set("source", S.filter.source);
+  if (S.q) p.set("q", S.q);
+  const s = sinceTs(); if (s) p.set("since", s.toFixed(0));
+  for (const [k, v] of Object.entries(extra)) p.set(k, v);
+  return p;
+}
+function matches(m) {
+  const f = S.filter, pre = (v, p) => v === p || v.startsWith(p.replace(/\/$/, "") + "/");
+  if (f.topic && !pre(m.topic, f.topic)) return false;
+  if (f.source && !pre(m.source, f.source)) return false;
+  if (S.q) { const q = S.q.toLowerCase(); if (!m.message.toLowerCase().includes(q) && !m.topic.toLowerCase().includes(q)) return false; }
+  return true;
+}
+
+/* ---------- messages ---------- */
+function rowEl(m, isNew) {
+  const r = el("div", "grid row" + (isNew ? " new" : "") + (S.sel && S.sel.id === m.id ? " sel" : ""));
+  r.tabIndex = 0; r.dataset.id = m.id;
+  r.append(el("span", "ts", fmtTs(m.ts)));
+  const tp = el("span", "tp", short(m.topic)); tp.title = m.topic; r.append(tp);
+  const ms = el("span", "ms"); const k = kind(m);
+  if (k) { const b = el("span", "badge", k[0]); b.style.color = k[1]; ms.append(b); }
+  ms.append(el("span", null, m.message)); r.append(ms);
+  return r;
+}
+function renderRows() {
+  const box = $("rows"); box.replaceChildren();
+  if (!S.rows.length) { box.append(el("div", "empty", "No messages match. Clear the search, pick another topic, or widen the time range.")); }
+  else { const frag = document.createDocumentFragment(); for (const m of S.rows) frag.append(rowEl(m)); box.append(frag); }
+  updateShown();
+}
+function updateShown() {
+  $("shown").textContent = `Showing ${S.rows.length.toLocaleString()} · newest first` + (S.paused && S.pending ? ` · ${S.pending} new while paused` : "");
+}
+async function load() {
+  try { S.rows = await api("/api/messages?" + params({ limit: 300 })); renderRows(); $("older").hidden = S.rows.length < 300; }
+  catch (e) { toast("Load failed: " + e.message, true); }
+  $("export").href = "/api/export.csv?" + params();
+}
+async function loadOlder() {
+  const last = S.rows[S.rows.length - 1]; if (!last) return;
+  const more = await api("/api/messages?" + params({ limit: 300, before_id: last.id }));
+  const frag = document.createDocumentFragment(); for (const m of more) frag.append(rowEl(m));
+  S.rows.push(...more); $("rows").append(frag); $("older").hidden = more.length < 300; updateShown();
+}
+function onLive(items) {
+  const now = Date.now() / 1000; for (const m of items) S.recv.push(now);
+  const hits = items.filter(matches);
+  if (!hits.length) return;
+  if (S.paused) { S.pending += hits.length; updateShown(); return; }
+  const box = $("rows"); if (!S.rows.length) box.replaceChildren();
+  for (const m of hits) { S.rows.unshift(m); box.prepend(rowEl(m, true)); }
+  while (S.rows.length > MAX_ROWS) { S.rows.pop(); box.lastChild.remove(); }
+  updateShown();
+}
+function select(id) {
+  const m = S.rows.find((x) => String(x.id) === String(id)); if (!m) return;
+  S.sel = m;
+  document.querySelectorAll(".row.sel").forEach((r) => r.classList.remove("sel"));
+  document.querySelector(`.row[data-id="${m.id}"]`)?.classList.add("sel");
+  const d = $("detail"); d.className = ""; d.replaceChildren();
+  d.append(el("div", "dtopic", m.topic));
+  d.append(el("div", "dim", `${fmtTs(m.ts)} · via ${m.source}${m.parsed ? "" : " · unparsed"}`)); d.lastChild.style.cssText = "font-size:12px;margin:6px 0 10px";
+  d.append(el("pre", null, m.raw));
+  const b = el("div", "row2"); b.style.marginTop = "10px";
+  const copy = el("button", "btn", "Copy"); copy.onclick = () => navigator.clipboard?.writeText(m.raw).then(() => toast("Copied"));
+  const reply = el("button", "btn", "Reply to topic"); reply.onclick = () => { $("ptopic").value = m.topic; $("ppay").focus(); };
+  const only = el("button", "btn", "Only this topic"); only.onclick = () => setFilter({ topic: m.topic });
+  b.append(copy, reply, only); d.append(b);
+}
+
+/* ---------- filters ---------- */
+function setFilter(f) { S.filter = { topic: null, source: null, ...f }; S.pending = 0; renderTopics(); renderChips(); load(); }
+function renderChips() {
+  const box = $("filters"); box.replaceChildren();
+  const add = (txt, clear) => { const c = el("button", "chip", txt + "  ✕"); c.setAttribute("aria-label", "Remove filter " + txt); c.onclick = clear; box.append(c); };
+  if (S.filter.source) add("from " + S.filter.source, () => setFilter({}));
+  if (S.filter.topic) add(S.filter.topic, () => setFilter({}));
+  if (S.q) add(`"${S.q}"`, () => { $("q").value = ""; S.q = ""; renderChips(); load(); });
+}
+function renderRanges() {
+  const box = $("ranges"); box.replaceChildren();
+  for (const [r] of RANGES) { const b = el("button", r === S.range ? "on" : "", r); b.setAttribute("aria-pressed", r === S.range); b.onclick = () => { S.range = r; renderRanges(); load(); }; box.append(b); }
+}
+
+/* ---------- topics tree: source > 2-level topic prefix ---------- */
+async function loadTopics() {
+  try { S.topics = await api("/api/topics"); renderTopics(); } catch {}
+}
+function renderTopics() {
+  const hot = new Set([...S.alerts.values()].map((a) => a.topic));
+  const bySrc = new Map(); let all = 0;
+  for (const t of S.topics) {
+    all += t.n;
+    const g = bySrc.get(t.source) || { n: 0, kids: new Map() }; g.n += t.n;
+    const parts = t.topic.split("/"); const key = parts.slice(0, Math.min(parts.length, 2)).join("/");
+    const k = g.kids.get(key) || { n: 0, hot: false }; k.n += t.n; if ([...hot].some((h) => h === key || h.startsWith(key + "/"))) k.hot = true;
+    g.kids.set(key, k); bySrc.set(t.source, g);
+  }
+  const box = $("topics"); box.replaceChildren();
+  const btn = (label, n, on, onclick, indent, isHot) => {
+    const b = el("button", "tbtn" + (on ? " on" : "")); b.setAttribute("aria-pressed", on); b.onclick = onclick;
+    const nm = el("span", "nm", label); nm.style.paddingLeft = indent + "px"; nm.title = label; b.append(nm);
+    const right = el("span"); right.style.cssText = "display:flex;align-items:center;gap:6px";
+    if (isHot) { const h = el("i", "hot"); h.title = "Rate watch alert"; right.append(h); }
+    right.append(el("span", "n", n.toLocaleString())); b.append(right); box.append(b);
+  };
+  btn("All messages", all, !S.filter.topic && !S.filter.source, () => setFilter({}), 0);
+  for (const [src, g] of [...bySrc].sort()) {
+    btn(src, g.n, S.filter.source === src && !S.filter.topic, () => setFilter({ source: src }), 0);
+    for (const [k, v] of [...g.kids].sort()) btn(short(k) || k, v.n, S.filter.topic === k, () => setFilter({ topic: k }), 14, v.hot);
+  }
+  const dl = $("topiclist"); dl.replaceChildren(); for (const t of new Set(S.topics.map((t) => t.topic))) { const o = el("option"); o.value = t; dl.append(o); }
+}
+
+/* ---------- rate watch ---------- */
+function renderRW() {
+  const box = $("rw"); box.replaceChildren();
+  const alerts = [...S.alerts.values()].sort((a, b) => (a.level === "red" ? 0 : 1) - (b.level === "red" ? 0 : 1));
+  const shown = S.rwAll ? alerts : alerts.slice(0, 3);
+  for (const a of shown) {
+    const c = el("button", "rwc " + a.level); c.onclick = () => setFilter({ topic: a.topic });
+    const h = el("div", "h"); h.append(el("i"), el("span", null, a.kind === "repeat" ? "Re-trigger loop?" : "Message flood"));
+    c.append(h, el("div", "t", a.topic));
+    c.append(el("div", null, a.kind === "repeat" ? `same payload ×${a.count} · "${String(a.payload).slice(0, 40)}"` : `${a.rate} msgs/min · ` + (a.normal == null ? "still learning normal rate" : `normal ${a.normal}`)));
+    c.lastChild.style.fontSize = "13px"; box.append(c);
+  }
+  if (alerts.length > 3) {
+    const more = el("button", "btn", S.rwAll ? "Show less" : `+${alerts.length - 3} more alerts`);
+    more.style.alignSelf = "center"; more.onclick = () => { S.rwAll = !S.rwAll; renderRW(); }; box.append(more);
+  }
+  if (alerts.length) { renderTopics(); return; }
+  const n = S.topics.length;
+  const ok = el("div", "rwc"); ok.style.cursor = "default";
+  const h = el("div", "h"); h.append(el("i"), el("span", null, "All topics normal"));
+  ok.append(h, el("div", "dim mono", `${n} topics watched`)); ok.lastChild.style.fontSize = "12px";
+  box.append(ok);
+  renderTopics();
+}
+async function loadRW() { try { const r = await api("/api/ratewatch"); S.alerts = new Map(r.alerts.map((a) => [a.topic + "|" + a.kind, a])); renderRW(); } catch {} }
+
+/* ---------- connection ---------- */
+function setConn(on) {
+  S.connected = on; $("conn").className = "pill" + (on ? "" : " down");
+  $("connLabel").textContent = on ? "Connected" : (S.ws && S.ws.readyState === 1 ? "Broker offline" : "UI offline");
+  $("sendBtn").disabled = !on;
+}
+async function loadStats() {
+  try {
+    const s = await api("/api/stats"); S.stats = s;
+    $("broker").textContent = s.broker; $("uptime").textContent = fmtDur(s.uptime_s);
+    $("drops").textContent = s.drops_24h; $("drops").className = s.drops_24h ? "warn" : "";
+    $("total").textContent = s.total_messages.toLocaleString(); $("subs").textContent = s.subscriptions.join(", ");
+    setConn(s.connected); renderBar(s);
+  } catch { setConn(false); }
+}
+function renderBar(s) {
+  const now = Date.now() / 1000, start = now - 86400, bar = $("bar"); bar.replaceChildren();
+  // build up/down segments from events (oldest first); before first event assume state opposite to the first event
+  const ev = s.events.filter((e) => e.ts >= start);
+  // before the first recorded event the state is unknown (app not running) -> grey
+  let state = ev.length ? null : s.connected, t = start;
+  const seg = (to, up) => { if (to <= t) return; const x = el("span"); x.style.flex = String(to - t);
+    x.style.background = up === null ? "#2B3340" : up ? "var(--accent)" : "var(--red)"; x.title = up === null ? "no data" : up ? "connected" : "offline"; bar.append(x); t = to; };
+  for (const e of ev) { seg(e.ts, state); state = e.event === "CONNECTED"; }
+  seg(now, s.connected);
+  const ax = $("axis"); ax.replaceChildren();
+  for (const h of [24, 16, 8, 0]) { const d = new Date((now - h * 3600) * 1000); ax.append(el("span", null, h ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : "now")); }
+  $("connSum").textContent = s.drops_24h ? `${s.drops_24h} drop${s.drops_24h > 1 ? "s" : ""} · ${fmtDur(s.offline_s_24h)} offline · longest ${fmtDur(s.longest_offline_s)}` : "No drops in the last 24 hours";
+}
+
+/* ---------- live socket ---------- */
+function connectWS() {
+  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+  S.ws = ws;
+  ws.onopen = () => { S.wsTry = 0; ping = setInterval(() => ws.readyState === 1 && ws.send("ping"), 25000); };
+  ws.onmessage = (ev) => {
+    const d = JSON.parse(ev.data);
+    if (d.type === "hello") { setConn(d.connected); S.alerts = new Map(d.alerts.map((a) => [a.topic + "|" + a.kind, a])); renderRW(); }
+    else if (d.type === "msgs") { onLive(d.items); topicsDirty = true; }
+    else if (d.type === "conn") { setConn(d.event === "CONNECTED"); loadStats(); toast(d.event === "CONNECTED" ? "Broker connected" : "Broker connection lost", d.event !== "CONNECTED"); }
+    else if (d.type === "alert") { S.alerts.set(d.topic + "|" + d.kind, d); renderRW(); toast(`Rate watch: ${d.kind === "repeat" ? "re-trigger loop" : "flood"} on ${short(d.topic)}`, true); }
+    else if (d.type === "alert_end") { S.alerts.delete(d.topic + "|" + d.kind); renderRW(); }
+    else if (d.type === "rate") { S.alerts = new Map(d.alerts.map((a) => [a.topic + "|" + a.kind, a])); renderRW(); }
+  };
+  ws.onclose = () => { clearInterval(ping); setConn(false); const wait = Math.min(30000, 1000 * 2 ** S.wsTry++); setTimeout(() => { connectWS(); load(); }, wait); };
+}
+let ping = null, topicsDirty = false;
+
+/* ---------- publish ---------- */
+function renderQuick() {
+  const box = $("quick"); box.replaceChildren();
+  const recent = JSON.parse(localStorageGet("cockpit.quick") || '["up","down","status"]');
+  for (const p of recent) { const b = el("button", "qp", p); b.type = "button"; b.onclick = () => { $("ppay").value = p; }; box.append(b); }
+}
+function localStorageGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
+function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch {} }
+$("pub").onsubmit = async (e) => {
+  e.preventDefault();
+  const topic = $("ptopic").value.trim(), payload = $("ppay").value;
+  try {
+    $("sendBtn").disabled = true;
+    await api("/api/publish", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ topic, payload }) });
+    toast("Sent to " + short(topic));
+    const q = JSON.parse(localStorageGet("cockpit.quick") || '["up","down","status"]').filter((x) => x !== payload);
+    if (payload) { q.unshift(payload); localStorageSet("cockpit.quick", JSON.stringify(q.slice(0, 6))); renderQuick(); }
+    $("ppay").value = "";
+  } catch (err) { toast("Send failed: " + err.message, true); }
+  finally { $("sendBtn").disabled = !S.connected; }
+};
+
+/* ---------- wiring ---------- */
+$("rows").addEventListener("click", (e) => { const r = e.target.closest(".row"); if (r) select(r.dataset.id); });
+$("rows").addEventListener("keydown", (e) => {
+  const r = e.target.closest(".row"); if (!r) return;
+  if (e.key === "Enter") select(r.dataset.id);
+  if (e.key === "ArrowDown") { e.preventDefault(); r.nextElementSibling?.focus(); }
+  if (e.key === "ArrowUp") { e.preventDefault(); r.previousElementSibling?.focus(); }
+});
+let qT; $("q").addEventListener("input", (e) => { clearTimeout(qT); qT = setTimeout(() => { S.q = e.target.value.trim(); renderChips(); load(); }, 250); });
+$("q").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.target.value = ""; S.q = ""; renderChips(); load(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "/" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); $("q").focus(); } });
+$("pause").onclick = () => {
+  S.paused = !S.paused; $("pause").textContent = S.paused ? "Resume live" : "Pause";
+  $("pause").classList.toggle("paused", S.paused); $("pause").setAttribute("aria-pressed", S.paused);
+  if (!S.paused && S.pending) { S.pending = 0; load(); } updateShown();
+};
+$("older").onclick = loadOlder;
+
+setInterval(() => { const now = Date.now() / 1000; S.recv = S.recv.filter((t) => t > now - 60); $("rate").textContent = S.paused ? "–" : S.recv.length; }, 1000);
+setInterval(() => { if (topicsDirty) { topicsDirty = false; loadTopics(); } }, 5000);
+setInterval(loadStats, 15000);
+
+(async function init() {
+  try { const v = await api("/api/version"); $("ver").textContent = "v" + v.version; $("build").textContent = `MQTT Cockpit v${v.version} · build ${v.build}`; document.title = `MQTT Cockpit v${v.version}`; } catch {}
+  renderRanges(); renderQuick(); renderChips();
+  await Promise.all([loadStats(), loadTopics(), loadRW(), load()]);
+  connectWS();
+})();
+</script>
+</body>
+</html>
