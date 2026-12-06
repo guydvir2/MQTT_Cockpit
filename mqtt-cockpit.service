@@ -1,0 +1,17 @@
+[Unit]
+Description=MQTT Cockpit v2 (web)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=YOUR_USERNAME
+WorkingDirectory=/home/YOUR_USERNAME/MQTT_Cockpit
+# Put the password in config.local.ini or here, never in git:
+# Environment=COCKPIT_MQTT_PASSWORD=...
+ExecStart=/usr/bin/python3 -m cockpit
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,1 +1,8 @@
 /logs/
+
+# v2
+config.local.ini
+data/
+__pycache__/
+*.pyc
+.pytest_cache/
