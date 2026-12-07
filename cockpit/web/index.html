@@ -110,6 +110,20 @@ label.f input{min-height:38px;padding:0 10px;border-radius:8px;background:var(--
 .bar span{display:block;height:100%}
 .axis{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--dim)}
 
+.chart{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:12px 14px 8px;display:flex;flex-direction:column;gap:6px}
+.chart .hd{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.chart svg{display:block;width:100%}
+.bars rect{fill:#2DD4BF55}.bars rect:hover{fill:var(--accent)}.bars rect.peak{fill:#F0B42999}
+.fchips{display:flex;flex-wrap:wrap;gap:6px}
+.fchip{min-height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--line2);background:var(--card);font:12px var(--mono);color:var(--fg2)}
+.fchip.on{background:var(--accent);border-color:var(--accent);color:#04201C;font-weight:600}
+.spark{background:#0B0E13;border:1px solid var(--line);border-radius:8px;padding:8px}
+.spark .meta{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--dim)}
+.alist{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto}
+.aitem{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:8px;align-items:center;font-size:12px;padding:6px 8px;border-radius:6px;background:var(--card);border:0;text-align:left;color:var(--fg2)}
+.aitem i{width:8px;height:8px;border-radius:50%}
+.aitem .dim{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aitem .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);color:var(--topic)}
 footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:8px 20px;border-top:1px solid var(--line);background:var(--panel);font-size:12px;color:var(--dim)}
 footer i{font-style:italic}
 .toast{position:fixed;bottom:48px;left:50%;transform:translateX(-50%);padding:10px 16px;border-radius:8px;background:var(--card);border:1px solid var(--line2);box-shadow:0 8px 24px #0008;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
@@ -162,6 +176,12 @@ footer i{font-style:italic}
   </div>
   <div id="filters" class="row2" style="gap:6px"></div>
 
+  <div class="chart" aria-label="Message activity">
+    <div class="hd"><h2 class="label">ACTIVITY</h2><span class="dim mono" style="font-size:11px" id="actInfo"></span></div>
+    <svg id="act" viewBox="0 0 600 70" preserveAspectRatio="none" height="70" role="img" aria-label="Messages over time"></svg>
+    <div class="axis" id="actAxis"></div>
+  </div>
+
   <div class="tbl"><div class="scroll">
     <div class="grid thead"><span>TIME</span><span>TOPIC</span><span>MESSAGE</span></div>
     <div id="rows"></div>
@@ -189,6 +209,11 @@ footer i{font-style:italic}
     <div class="bar" id="bar" role="img" aria-label="Connection timeline"></div>
     <div class="axis" id="axis"></div>
     <div class="dim" style="font-size:12px" id="connSum"></div>
+  </section>
+  <section style="display:flex;flex-direction:column;gap:8px">
+    <h2 class="label">RECENT ALERTS</h2>
+    <div class="alist" id="alist"><span class="dim" style="font-size:12px">None yet.</span></div>
+    <div class="dim" style="font-size:12px" id="alertOut"></div>
   </section>
 </aside>
 </div>
@@ -269,6 +294,7 @@ async function load() {
   try { S.rows = await api("/api/messages?" + params({ limit: 300 })); renderRows(); $("older").hidden = S.rows.length < 300; }
   catch (e) { toast("Load failed: " + e.message, true); }
   $("export").href = "/api/export.csv?" + params();
+  loadActivity();
 }
 async function loadOlder() {
   const last = S.rows[S.rows.length - 1]; if (!last) return;
@@ -300,6 +326,7 @@ function select(id) {
   const reply = el("button", "btn", "Reply to topic"); reply.onclick = () => { $("ptopic").value = m.topic; $("ppay").focus(); };
   const only = el("button", "btn", "Only this topic"); only.onclick = () => setFilter({ topic: m.topic });
   b.append(copy, reply, only); d.append(b);
+  loadFields(m, d);
 }
 
 /* ---------- filters ---------- */
@@ -347,15 +374,21 @@ function renderTopics() {
 }
 
 /* ---------- rate watch ---------- */
+const TITLES = { repeat: "Re-trigger loop?", flood: "Message flood", reboot: "Device reboots" };
+function alertText(a) {
+  if (a.kind === "repeat") return `same payload ×${a.count} · "${String(a.payload ?? "").slice(0, 40)}"`;
+  if (a.kind === "reboot") return `${a.count} reboots in the last hour`;
+  return `${a.rate} msgs/min · ` + (a.normal == null ? "still learning normal rate" : `normal ${a.normal}`);
+}
 function renderRW() {
   const box = $("rw"); box.replaceChildren();
   const alerts = [...S.alerts.values()].sort((a, b) => (a.level === "red" ? 0 : 1) - (b.level === "red" ? 0 : 1));
   const shown = S.rwAll ? alerts : alerts.slice(0, 3);
   for (const a of shown) {
     const c = el("button", "rwc " + a.level); c.onclick = () => setFilter({ topic: a.topic });
-    const h = el("div", "h"); h.append(el("i"), el("span", null, a.kind === "repeat" ? "Re-trigger loop?" : "Message flood"));
+    const h = el("div", "h"); h.append(el("i"), el("span", null, TITLES[a.kind] || a.kind));
     c.append(h, el("div", "t", a.topic));
-    c.append(el("div", null, a.kind === "repeat" ? `same payload ×${a.count} · "${String(a.payload).slice(0, 40)}"` : `${a.rate} msgs/min · ` + (a.normal == null ? "still learning normal rate" : `normal ${a.normal}`)));
+    c.append(el("div", null, alertText(a)));
     c.lastChild.style.fontSize = "13px"; box.append(c);
   }
   if (alerts.length > 3) {
@@ -385,6 +418,7 @@ async function loadStats() {
     $("drops").textContent = s.drops_24h; $("drops").className = s.drops_24h ? "warn" : "";
     $("total").textContent = s.total_messages.toLocaleString(); $("subs").textContent = s.subscriptions.join(", ");
     setConn(s.connected); renderBar(s);
+    $("alertOut").textContent = s.alert_channels.length ? `Alerts (${s.alert_min_level}+) → ${s.alert_channels.join(" + ")}` : "Telegram alerts: off · set [ALERTS] in config";
   } catch { setConn(false); }
 }
 function renderBar(s) {
@@ -402,6 +436,76 @@ function renderBar(s) {
   $("connSum").textContent = s.drops_24h ? `${s.drops_24h} drop${s.drops_24h > 1 ? "s" : ""} · ${fmtDur(s.offline_s_24h)} offline · longest ${fmtDur(s.longest_offline_s)}` : "No drops in the last 24 hours";
 }
 
+/* ---------- activity chart ---------- */
+const svgNS = "http://www.w3.org/2000/svg";
+const sv = (tag, attrs) => { const e = document.createElementNS(svgNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+function hm(t) { const d = new Date(t * 1000); return S.range === "7d" || S.range === "All" ? `${d.getDate()}/${d.getMonth()+1} ${pad(d.getHours())}h` : `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+async function loadActivity() {
+  const now = Date.now() / 1000, since = sinceTs() || now - 604800;
+  const p = params({ since: since.toFixed(0), until: now.toFixed(0), buckets: 60 });
+  let a; try { a = await api("/api/activity?" + p); } catch { return; }
+  const svg = $("act"); svg.replaceChildren();
+  const max = Math.max(1, ...a.counts), mean = a.counts.reduce((x, y) => x + y, 0) / a.counts.length;
+  const w = 600 / a.counts.length, g = sv("g", { class: "bars" });
+  a.counts.forEach((n, i) => {
+    const h = n ? Math.max(2, (n / max) * 66) : 0;
+    const r = sv("rect", { x: i * w + 0.5, y: 70 - h, width: Math.max(1, w - 1), height: h });
+    if (n > 3 * mean && n > 10) r.setAttribute("class", "peak");
+    const t = sv("title", {}); t.textContent = `${hm(a.since + i * a.bucket_s)} · ${n} msgs`; r.append(t); g.append(r);
+  });
+  svg.append(g);
+  const per = a.bucket_s >= 3600 ? `${Math.round(a.bucket_s / 3600)}h` : `${Math.round(a.bucket_s / 60)}min`;
+  $("actInfo").textContent = `${a.counts.reduce((x, y) => x + y, 0).toLocaleString()} msgs · peak ${max} per ${per}`;
+  const ax = $("actAxis"); ax.replaceChildren();
+  for (const f of [0, 0.25, 0.5, 0.75, 1]) ax.append(el("span", null, f === 1 ? "now" : hm(a.since + f * a.bucket_s * a.counts.length)));
+}
+
+/* ---------- value chart (detail pane) ---------- */
+async function loadFields(m, box) {
+  let fields; try { fields = await api("/api/fields?" + new URLSearchParams({ topic: m.topic })); } catch { return; }
+  if (!fields.length || S.sel !== m) return;
+  const wrap = el("div"); wrap.style.cssText = "display:flex;flex-direction:column;gap:8px;margin-top:12px";
+  wrap.append(el("h3", "label", "VALUES OVER TIME"));
+  const chips = el("div", "fchips"), chart = el("div", "spark");
+  wrap.append(chips, chart); box.append(wrap);
+  const pick = (f) => { chips.querySelectorAll(".fchip").forEach((c) => c.classList.toggle("on", c.dataset.f === f)); drawSeries(m.topic, f, chart); };
+  for (const f of fields.slice(0, 8)) { const c = el("button", "fchip", f.field); c.dataset.f = f.field; c.onclick = () => pick(f.field); chips.append(c); }
+  pick(fields[0].field);
+}
+async function drawSeries(topic, field, box) {
+  const p = new URLSearchParams({ topic, field }); const s = sinceTs(); if (s) p.set("since", s.toFixed(0));
+  let d; try { d = await api("/api/series?" + p); } catch { return; }
+  box.replaceChildren();
+  const pts = d.points;
+  if (pts.length < 2) { box.append(el("div", "dim", pts.length ? `${field}: ${pts[0][1]} (one sample in range)` : "No samples in this time range.")); box.lastChild.style.fontSize = "12px"; return; }
+  const t0 = pts[0][0], t1 = pts[pts.length - 1][0], vs = pts.map((x) => x[1]);
+  const lo = Math.min(...vs), hi = Math.max(...vs), span = hi - lo || 1;
+  const svg = sv("svg", { viewBox: "0 0 300 80", preserveAspectRatio: "none", height: 80, role: "img", "aria-label": `${field} over time` });
+  svg.style.cssText = "display:block;width:100%";
+  const xy = pts.map(([t, v]) => `${((t - t0) / (t1 - t0 || 1) * 300).toFixed(1)},${(76 - (v - lo) / span * 72).toFixed(1)}`).join(" ");
+  svg.append(sv("polyline", { points: `0,80 ${xy} 300,80`, fill: "#2DD4BF22", stroke: "none" }));
+  svg.append(sv("polyline", { points: xy, fill: "none", stroke: "#2DD4BF", "stroke-width": 1.5, "vector-effect": "non-scaling-stroke" }));
+  const meta = el("div", "meta");
+  meta.append(el("span", null, `min ${+lo.toFixed(2)}`), el("span", null, `last ${+vs[vs.length - 1].toFixed(2)}`), el("span", null, `max ${+hi.toFixed(2)}`));
+  const when = el("div", "meta"); when.append(el("span", null, fmtTs(t0).slice(5, 16)), el("span", null, `${pts.length} samples`), el("span", null, fmtTs(t1).slice(5, 16)));
+  box.append(meta, svg, when);
+}
+
+/* ---------- alerts history ---------- */
+async function loadAlerts() {
+  let list; try { list = await api("/api/alerts?limit=15"); } catch { return; }
+  const box = $("alist"); box.replaceChildren();
+  if (!list.length) { box.append(el("span", "dim", "None yet.")); box.lastChild.style.fontSize = "12px"; return; }
+  for (const a of list) {
+    const r = el("button", "aitem"); r.onclick = () => setFilter({ topic: a.topic });
+    const dot = el("i"); dot.style.background = a.level === "red" ? "var(--red)" : "var(--amber)";
+    const mid = el("span"); mid.style.minWidth = "0";
+    mid.append(el("div", "t", short(a.topic)), el("div", "dim", (TITLES[a.kind] || a.kind).replace("?", "") + (a.notified ? " · sent" : "")));
+    r.append(dot, mid, el("span", "dim mono", fmtTs(a.ts).slice(11, 16)));
+    box.append(r);
+  }
+}
+
 /* ---------- live socket ---------- */
 function connectWS() {
   const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
@@ -412,7 +516,7 @@ function connectWS() {
     if (d.type === "hello") { setConn(d.connected); S.alerts = new Map(d.alerts.map((a) => [a.topic + "|" + a.kind, a])); renderRW(); }
     else if (d.type === "msgs") { onLive(d.items); topicsDirty = true; }
     else if (d.type === "conn") { setConn(d.event === "CONNECTED"); loadStats(); toast(d.event === "CONNECTED" ? "Broker connected" : "Broker connection lost", d.event !== "CONNECTED"); }
-    else if (d.type === "alert") { S.alerts.set(d.topic + "|" + d.kind, d); renderRW(); toast(`Rate watch: ${d.kind === "repeat" ? "re-trigger loop" : "flood"} on ${short(d.topic)}`, true); }
+    else if (d.type === "alert") { S.alerts.set(d.topic + "|" + d.kind, d); renderRW(); toast(`Rate watch: ${(TITLES[d.kind] || d.kind).replace("?", "")} on ${short(d.topic)}`, true); loadAlerts(); }
     else if (d.type === "alert_end") { S.alerts.delete(d.topic + "|" + d.kind); renderRW(); }
     else if (d.type === "rate") { S.alerts = new Map(d.alerts.map((a) => [a.topic + "|" + a.kind, a])); renderRW(); }
   };
@@ -463,11 +567,12 @@ $("older").onclick = loadOlder;
 setInterval(() => { const now = Date.now() / 1000; S.recv = S.recv.filter((t) => t > now - 60); $("rate").textContent = S.paused ? "–" : S.recv.length; }, 1000);
 setInterval(() => { if (topicsDirty) { topicsDirty = false; loadTopics(); } }, 5000);
 setInterval(loadStats, 15000);
+setInterval(() => { if (!S.paused) loadActivity(); }, 30000);
 
 (async function init() {
   try { const v = await api("/api/version"); $("ver").textContent = "v" + v.version; $("build").textContent = `MQTT Cockpit v${v.version} · build ${v.build}`; document.title = `MQTT Cockpit v${v.version}`; } catch {}
   renderRanges(); renderQuick(); renderChips();
-  await Promise.all([loadStats(), loadTopics(), loadRW(), load()]);
+  await Promise.all([loadStats(), loadTopics(), loadRW(), load(), loadAlerts()]);
   connectWS();
 })();
 </script>

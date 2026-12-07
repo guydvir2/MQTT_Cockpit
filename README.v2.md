@@ -21,3 +21,24 @@ python3 -m cockpit.import_csv logs/mqtt_data_*.csv
 
 ## Tests
 `python3 -m pytest tests` (end-to-end test needs `mosquitto`).
+
+## Charts
+- **Activity**: messages over time for the current filter (amber bars = unusual peaks).
+- **Values over time**: click a message; numbers in its payload (JSON fields, `Temp: 21.5`, `solar 54°C`) become charts.
+
+## Rate watch level 2 — reboots
+Counted from: boot/restart text, `.../LWT` going Offline → Online, or an uptime counter going down.
+`[RATEWATCH] reboot_per_hour = 2` (red at 2x), `reboot_regex = ...`
+
+## Telegram alerts (off by default)
+```ini
+[ALERTS]
+mqtt_topic = DvirHome/Telegram     ; your Telegram bridge's input topic
+mqtt_format = text                 ; or json
+; or direct, secrets in config.local.ini:
+; telegram_token = ...
+; telegram_chat_id = ...
+min_level = red                    ; red | yellow
+cooldown_min = 15
+```
+All alerts are kept in history (`/api/alerts`, "Recent alerts" panel).

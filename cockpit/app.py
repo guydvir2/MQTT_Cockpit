@@ -17,7 +17,10 @@ from pydantic import BaseModel, Field
 from . import __author__, __build__, __version__
 from .mqtt_bridge import MqttBridge
 from .parser import parse
+from .notifier import Notifier
 from .ratewatch import RateWatch
+from .reboots import RebootWatch
+from .values import extract
 from .settings import Settings
 from .store import Store
 
@@ -35,6 +38,8 @@ class Hub:
         self.store = store or Store(settings.db_path)
         self.rw = RateWatch(settings.rate_min_per_min, settings.rate_factor,
                             settings.repeat_threshold, settings.repeat_window_s, settings.rate_ignore)
+        self.reboots = RebootWatch(settings.reboot_per_hour, settings.reboot_regex, settings.rate_ignore)
+        self.notifier = Notifier(settings, publish=self._publish_alert)
         self.queue: asyncio.Queue = asyncio.Queue()
         self.clients: set[WebSocket] = set()
         self.bridge: MqttBridge | None = None
@@ -96,18 +101,39 @@ class Hub:
             ids = await asyncio.to_thread(self.store.add_messages, msgs)
             for m, i in zip(msgs, ids):
                 m["id"] = i
-                for a in self.rw.observe(m["topic"], m["message"], m["recv_ts"]):
+                new = self.rw.observe(m["topic"], m["message"], m["recv_ts"])
+                new += self.reboots.observe(m["topic"], m["message"], m["recv_ts"])
+                for a in new:
+                    await self._on_alert(a)
                     events.append({"type": "alert", **a})
             events.append({"type": "msgs", "items": msgs})
         for e in events:
             await self.broadcast(e)
 
+    async def _on_alert(self, a: dict) -> None:
+        notified = await asyncio.to_thread(self.notifier.notify, a)
+        await asyncio.to_thread(self.store.add_alert, a, notified)
+
+    def _publish_alert(self, topic: str, payload: str) -> None:
+        if not self.bridge:
+            raise RuntimeError("MQTT disabled")
+        self.bridge.publish(topic, payload)
+
+    def watch_snapshot(self, now: float | None = None) -> dict:
+        now = now or time.time()
+        snap = self.rw.snapshot(now)
+        snap["alerts"] = sorted(snap["alerts"] + self.reboots.active(),
+                                key=lambda a: (a["level"] != "red", -a["since"]))
+        snap["reboots"] = self.reboots.recent(20)
+        return snap
+
     async def _minute(self) -> None:
         while True:
             await asyncio.sleep(60)
-            for a in self.rw.tick_minute(time.time()):
+            now = time.time()
+            for a in self.rw.tick_minute(now) + self.reboots.tick(now):
                 await self.broadcast({"type": "alert_end", **a})
-            await self.broadcast({"type": "rate", **self.rw.snapshot(time.time())})
+            await self.broadcast({"type": "rate", **self.watch_snapshot(now)})
             today = time.strftime("%Y-%m-%d")
             if today != self._purged_day:           # once a day
                 self._purged_day = today
@@ -201,11 +227,42 @@ def create_app(settings: Settings | None = None, *, with_mqtt: bool = True, stor
     def stats():
         h = hub()
         return {**h.connection_stats(), "total_messages": h.store.count(),
-                "subscriptions": h.s.topics, "version": __version__}
+                "subscriptions": h.s.topics, "version": __version__,
+                "alert_channels": h.notifier.channels(), "alert_min_level": h.s.alert_min_level}
 
     @app.get("/api/ratewatch")
     def ratewatch():
-        return hub().rw.snapshot(time.time())
+        return hub().watch_snapshot()
+
+    @app.get("/api/alerts")
+    def alerts(since: float | None = None, limit: int = 200):
+        return hub().store.alerts(since, limit)
+
+    @app.get("/api/activity")
+    def activity(since: float | None = None, until: float | None = None, buckets: int = 60,
+                 topic: str | None = None, source: str | None = None, q: str | None = None):
+        until = until or time.time()
+        since = since or until - 86400
+        return hub().store.activity(since=since, until=until, buckets=max(10, min(buckets, 240)),
+                                    topic=topic, source=source, q=q)
+
+    @app.get("/api/fields")
+    def fields(topic: str, since: float | None = None):
+        """Numeric fields found in a topic's payloads, with sample counts."""
+        counts: dict[str, int] = {}
+        for _, msg in hub().store.messages_for_series(topic, since, limit=500):
+            for k in extract(msg):
+                counts[k] = counts.get(k, 0) + 1
+        return [{"field": k, "n": n} for k, n in sorted(counts.items(), key=lambda x: -x[1])]
+
+    @app.get("/api/series")
+    def series(topic: str, field: str, since: float | None = None, limit: int = 5000):
+        pts = []
+        for ts, msg in hub().store.messages_for_series(topic, since, min(limit, 20000)):
+            v = extract(msg).get(field)
+            if v is not None:
+                pts.append([ts, v])
+        return {"topic": topic, "field": field, "points": pts}
 
     @app.get("/api/sent")
     def sent(limit: int = 100):
@@ -230,7 +287,7 @@ def create_app(settings: Settings | None = None, *, with_mqtt: bool = True, stor
         await websocket.accept()
         h.clients.add(websocket)
         await websocket.send_json({"type": "hello", "version": __version__,
-                                   "connected": h.connected, **h.rw.snapshot(time.time())})
+                                   "connected": h.connected, **h.watch_snapshot()})
         try:
             while True:
                 await websocket.receive_text()   # keepalive / future commands

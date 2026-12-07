@@ -32,10 +32,22 @@ class Settings:
     repeat_window_s: int = 300         # ...within this many seconds
     rate_ignore: list[str] = field(default_factory=list)  # topic prefixes
 
+    # Reboot watch (level 2)
+    reboot_per_hour: int = 2           # alert at N reboots/hour (red at 2N)
+    reboot_regex: str = r"\b(re)?boot(ed|ing)?\b|\brestart(ed|ing)?\b|\bstart(ed)? ?up\b|\bpower[- ]?on reset\b"
+
+    # Alerts out (all off until configured)
+    alert_mqtt_topic: str = ""         # e.g. your Telegram bridge's input topic
+    alert_mqtt_format: str = "text"    # text | json
+    telegram_token: str = ""           # direct Bot API (secret: config.local.ini / env)
+    telegram_chat_id: str = ""
+    alert_min_level: str = "red"       # red | yellow
+    alert_cooldown_min: int = 15
+
     @classmethod
     def load(cls, base_dir: str | Path = ".") -> "Settings":
         base = Path(base_dir)
-        cp = configparser.ConfigParser()
+        cp = configparser.ConfigParser(interpolation=None)
         cp.read([base / "config.ini", base / "config.local.ini"])
         s = cls()
 
@@ -65,4 +77,12 @@ class Settings:
         s.repeat_threshold = get("RATEWATCH", "repeat_threshold", int, s.repeat_threshold)
         s.repeat_window_s = get("RATEWATCH", "repeat_window_s", int, s.repeat_window_s)
         s.rate_ignore = get("RATEWATCH", "ignore", as_list, s.rate_ignore)
+        s.reboot_per_hour = get("RATEWATCH", "reboot_per_hour", int, s.reboot_per_hour)
+        s.reboot_regex = get("RATEWATCH", "reboot_regex", default=s.reboot_regex)
+        s.alert_mqtt_topic = get("ALERTS", "mqtt_topic", default=s.alert_mqtt_topic)
+        s.alert_mqtt_format = get("ALERTS", "mqtt_format", default=s.alert_mqtt_format)
+        s.telegram_token = get("ALERTS", "telegram_token", default=s.telegram_token)
+        s.telegram_chat_id = get("ALERTS", "telegram_chat_id", default=s.telegram_chat_id)
+        s.alert_min_level = get("ALERTS", "min_level", default=s.alert_min_level)
+        s.alert_cooldown_min = get("ALERTS", "cooldown_min", int, s.alert_cooldown_min)
         return s

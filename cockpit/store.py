@@ -5,6 +5,7 @@ WAL + synchronous=NORMAL keeps SD-card wear low.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -31,6 +32,17 @@ CREATE TABLE IF NOT EXISTS connection_events (
     event  TEXT NOT NULL,      -- CONNECTED / DISCONNECTED
     detail TEXT
 );
+
+CREATE TABLE IF NOT EXISTS alerts (
+    id     INTEGER PRIMARY KEY,
+    ts     REAL NOT NULL,
+    topic  TEXT NOT NULL,
+    kind   TEXT NOT NULL,     -- flood / repeat / reboot
+    level  TEXT NOT NULL,
+    detail TEXT,
+    notified INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_alerts_ts ON alerts(ts);
 
 CREATE TABLE IF NOT EXISTS sent (
     id      INTEGER PRIMARY KEY,
@@ -80,6 +92,46 @@ class Store:
             self._db.execute("INSERT INTO sent(ts,topic,payload,ok,error) VALUES (?,?,?,?,?)",
                              (time.time(), topic, payload, int(ok), error))
 
+    def add_alert(self, a: dict, notified: bool = False) -> None:
+        detail = {k: v for k, v in a.items() if k not in ("topic", "kind", "level", "since", "last", "type")}
+        with self._lock, self._db:
+            self._db.execute("INSERT INTO alerts(ts,topic,kind,level,detail,notified) VALUES (?,?,?,?,?,?)",
+                             (a.get("since") or time.time(), a["topic"], a["kind"], a["level"],
+                              json.dumps(detail, default=str), int(notified)))
+
+    def alerts(self, since: float | None = None, limit: int = 200) -> list[dict]:
+        sql, args = "SELECT * FROM alerts", []
+        if since is not None:
+            sql += " WHERE ts >= ?"; args.append(since)
+        sql += " ORDER BY ts DESC LIMIT ?"; args.append(limit)
+        with self._lock:
+            rows = [dict(r) for r in self._db.execute(sql, args)]
+        for r in rows:
+            r["detail"] = json.loads(r["detail"] or "{}"); r["notified"] = bool(r["notified"])
+        return rows
+
+    def activity(self, *, since: float, until: float, buckets: int = 60, topic: str | None = None,
+                 source: str | None = None, q: str | None = None) -> dict:
+        """Message counts per time bucket (for the activity chart)."""
+        size = max(1.0, (until - since) / buckets)
+        where, args = ["ts >= ?", "ts < ?"], [since, until]
+        self._filters(where, args, topic, source, q)
+        sql = f"SELECT CAST((ts - ?) / ? AS INTEGER) b, COUNT(*) n FROM messages WHERE {' AND '.join(where)} GROUP BY b"
+        counts = [0] * buckets
+        with self._lock:
+            for r in self._db.execute(sql, [since, size, *args]):
+                if 0 <= r["b"] < buckets:
+                    counts[r["b"]] += r["n"]
+        return {"since": since, "bucket_s": size, "counts": counts}
+
+    def messages_for_series(self, topic: str, since: float | None, limit: int = 5000) -> list[tuple]:
+        sql, args = "SELECT ts, message FROM messages WHERE topic = ?", [topic]
+        if since is not None:
+            sql += " AND ts >= ?"; args.append(since)
+        sql += " ORDER BY ts DESC LIMIT ?"; args.append(limit)
+        with self._lock:
+            return [(r["ts"], r["message"]) for r in self._db.execute(sql, args)][::-1]
+
     def purge_older_than(self, days: int) -> int:
         if days <= 0:
             return 0
@@ -93,16 +145,7 @@ class Store:
               before_id: int | None = None, limit: int = 200) -> list[dict]:
         """Newest first. topic/source match exact or as prefix ('DvirHome/Windows')."""
         where, args = [], []
-        if topic:
-            where.append("(topic = ? OR topic LIKE ? ESCAPE '\\')")
-            args += [topic, _like_prefix(topic)]
-        if source:
-            where.append("(source = ? OR source LIKE ? ESCAPE '\\')")
-            args += [source, _like_prefix(source)]
-        if q:
-            where.append("(message LIKE ? ESCAPE '\\' OR topic LIKE ? ESCAPE '\\')")
-            pat = f"%{_esc(q)}%"
-            args += [pat, pat]
+        self._filters(where, args, topic, source, q)
         if since is not None:
             where.append("ts >= ?"); args.append(since)
         if until is not None:
@@ -116,6 +159,19 @@ class Store:
         args.append(max(1, min(limit, 2000)))
         with self._lock:
             return [_row(r) for r in self._db.execute(sql, args)]
+
+    @staticmethod
+    def _filters(where: list, args: list, topic, source, q) -> None:
+        if topic:
+            where.append("(topic = ? OR topic LIKE ? ESCAPE '\\')")
+            args += [topic, _like_prefix(topic)]
+        if source:
+            where.append("(source = ? OR source LIKE ? ESCAPE '\\')")
+            args += [source, _like_prefix(source)]
+        if q:
+            where.append("(message LIKE ? ESCAPE '\\' OR topic LIKE ? ESCAPE '\\')")
+            pat = f"%{_esc(q)}%"
+            args += [pat, pat]
 
     def topics(self, since: float | None = None) -> list[dict]:
         sql = "SELECT source, topic, COUNT(*) n, MAX(ts) last_ts FROM messages"
