@@ -111,11 +111,11 @@ class Store:
         return rows
 
     def activity(self, *, since: float, until: float, buckets: int = 60, topic: str | None = None,
-                 source: str | None = None, q: str | None = None) -> dict:
+                 source: str | None = None, q: str | None = None, not_source: str | None = None) -> dict:
         """Message counts per time bucket (for the activity chart)."""
         size = max(1.0, (until - since) / buckets)
         where, args = ["ts >= ?", "ts < ?"], [since, until]
-        self._filters(where, args, topic, source, q)
+        self._filters(where, args, topic, source, q, not_source)
         sql = f"SELECT CAST((ts - ?) / ? AS INTEGER) b, COUNT(*) n FROM messages WHERE {' AND '.join(where)} GROUP BY b"
         counts = [0] * buckets
         with self._lock:
@@ -142,10 +142,10 @@ class Store:
     # ---------- reads ----------
     def query(self, *, topic: str | None = None, source: str | None = None,
               q: str | None = None, since: float | None = None, until: float | None = None,
-              before_id: int | None = None, limit: int = 200) -> list[dict]:
+              before_id: int | None = None, limit: int = 200, not_source: str | None = None) -> list[dict]:
         """Newest first. topic/source match exact or as prefix ('DvirHome/Windows')."""
         where, args = [], []
-        self._filters(where, args, topic, source, q)
+        self._filters(where, args, topic, source, q, not_source)
         if since is not None:
             where.append("ts >= ?"); args.append(since)
         if until is not None:
@@ -161,7 +161,10 @@ class Store:
             return [_row(r) for r in self._db.execute(sql, args)]
 
     @staticmethod
-    def _filters(where: list, args: list, topic, source, q) -> None:
+    def _filters(where: list, args: list, topic, source, q, not_source=None) -> None:
+        if not_source:   # e.g. hide the log topic
+            where.append("NOT (source = ? OR source LIKE ? ESCAPE '\\')")
+            args += [not_source, _like_prefix(not_source)]
         if topic:
             where.append("(topic = ? OR topic LIKE ? ESCAPE '\\')")
             args += [topic, _like_prefix(topic)]

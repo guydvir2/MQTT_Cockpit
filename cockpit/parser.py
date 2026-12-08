@@ -1,7 +1,7 @@
 """Payload parser for the two DvirHome log formats.
 
 1. [timestamp][topic] message
-2. [timestamp] Topic[topic] message
+2. [timestamp] Topic[topic] message   (or "Topic: [topic]", the TAS2 boot log)
 
 Unlike v1, unknown formats are KEPT (parsed=False), never dropped.
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-_FMT2 = re.compile(r"\[([^\]]+)\]\s*Topic\[([^\]]+)\]\s*(.*)", re.S)
+_FMT2 = re.compile(r"\[([^\]]+)\]\s*Topic:?\s*\[([^\]]+)\]\s*(.*)", re.S)  # also TAS2 boot log "Topic: [x]"
 _FMT1 = re.compile(r"\[([^\]]+)\]\s*\[([^\]]+)\]\s*(.*)", re.S)
 
 

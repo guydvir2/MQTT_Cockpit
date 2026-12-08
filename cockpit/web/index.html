@@ -92,6 +92,11 @@ section+section{padding-top:18px;border-top:1px solid var(--line)}
 .row .tp{font-family:var(--mono);font-size:12px;color:var(--topic);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row .ms{display:flex;gap:8px;align-items:center;min-width:0}
 .row .ms span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tchips{display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden}
+.tc{flex:none;font:600 10px/1 var(--mono);padding:3px 6px;border-radius:4px;border:1px solid currentColor;white-space:nowrap}
+.tc.side{color:var(--dim);font-weight:500}
+.troom{font-family:var(--mono);font-size:12px;color:var(--topic);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.logv{font-family:var(--mono);font-size:12px;color:var(--fg2)}
 .badge{flex:none;font-size:10px;font-weight:700;letter-spacing:.05em;padding:2px 6px;border-radius:4px;border:1px solid currentColor}
 .empty{padding:40px;text-align:center;color:var(--dim)}
 .more{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px;color:var(--dim);flex-wrap:wrap}
@@ -171,6 +176,7 @@ footer i{font-style:italic}
     <label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8B949E" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="q" type="search" aria-label="Search messages" placeholder="Search payload or topic…   ( / )" autocomplete="off"></label>
     <div class="seg" role="group" aria-label="Time range" id="ranges"></div>
+    <div class="seg" role="group" aria-label="Boot log messages" id="logs" title="Boot log messages (the log topic)"></div>
     <button class="btn" id="pause" aria-pressed="false">Pause</button>
     <a class="btn" id="export" href="/api/export.csv" download>Export CSV</a>
   </div>
@@ -231,7 +237,7 @@ const MAX_ROWS = 1000;
 
 const S = {
   rows: [], sel: null, paused: false, pending: 0, filter: { topic: null, source: null }, q: "", range: "24h",
-  connected: false, rwAll: false, recv: [], alerts: new Map(), topics: [], stats: null, ws: null, wsTry: 0,
+  connected: false, rwAll: false, logs: "all", logSrc: "DvirHome/log", recv: [], alerts: new Map(), topics: [], stats: null, ws: null, wsTry: 0,
 };
 
 /* ---------- helpers ---------- */
@@ -252,11 +258,52 @@ const KINDS = [
 ];
 function kind(m) { for (const [rx, k, c] of KINDS) if (rx.test(m.message)) return [k, c]; return m.parsed ? null : ["RAW", "var(--dim)"]; }
 
+/* ---------- topic chips: DvirHome/1Floor/KitchenLights -> [1F] Kitchen [💡] ---------- */
+const FLOOR_C = { "1F": "#60A5FA", "2F": "#C084FC", "3F": "#2DD4BF", "0F": "#94A3B8", EXT: "#4ADE80" };
+const TYPES = [  // [test on topic name, test on message, icon, word, color]
+  [/lights?$/i, null, "LIGHTS", "Lights", "#F0B429"],
+  [null, /^\[Win\d+\]/i, "WIN", "Window / shutter", "#7DD3FC"],
+  [/plug/i, null, "PLUG", "Power plug", "#F472B6"],
+  [/alarm/i, null, "ALARM", "Alarm", "#F87171"],
+  [/heater|boiler/i, null, "HEAT", "Water heater", "#FB923C"],
+];
+const isLog = (m) => m.source === S.logSrc || /\/log$/i.test(m.source);
+function logTopic(m) { const x = /Topic:?\s*\[([^\]]+)\]/.exec(m.message); return x ? x[1] : m.topic; }
+function topicChips(topic, msg) {
+  const segs = short(topic).split("/"), out = { floor: null, type: null, room: "", side: "" }, rest = [];
+  for (const g of segs) {
+    const f = /^(\d)Floors?$/i.exec(g);
+    if (f) { out.floor = f[1] + "F"; continue; }
+    if (/^ext$/i.test(g)) { out.ext = true; continue; }
+    if (/^lights$/i.test(g)) { out.type = TYPES[0]; continue; }
+    if (/^powerplugs?$/i.test(g)) { out.type = TYPES[2]; continue; }
+    rest.push(g);
+  }
+  let name = rest.join("/");
+  const sd = /^(.+?)_([A-Z]{1,2})$/.exec(name); if (sd) { name = sd[1]; out.side = sd[2]; }
+  if (!out.type) out.type = TYPES.find(([tn, tm]) => (tn && tn.test(name)) || (tm && msg && tm.test(msg))) || null;
+  if (out.type && out.type[0] && out.type[0].test(name)) name = name.replace(/lights?$/i, "") || name;
+  out.room = name.replace(/([a-z])([A-Z])/g, "$1 $2");
+  return out;
+}
+function chipsEl(topic, msg) {
+  const p = topicChips(topic, msg), box = el("span", "tchips"); box.title = topic;
+  const chip = (txt, color, cls, tip) => { const c = el("span", "tc" + (cls ? " " + cls : ""), txt); if (color) c.style.color = color; if (tip) c.title = tip + " · " + topic; box.append(c); };
+  if (p.floor) chip(p.floor, FLOOR_C[p.floor] || FLOOR_C["0F"], "", p.floor === "1F" ? "1st floor" : p.floor === "2F" ? "2nd floor" : "floor");
+  if (p.ext) chip("EXT", FLOOR_C.EXT, "", "outside");
+  const r = el("span", "troom", p.room); r.title = topic; box.append(r);
+  if (p.side) chip(p.side, null, "side", "side");
+  if (p.type) { const c = el("span", "tc", p.type[2]); c.style.color = p.type[4]; c.style.background = p.type[4] + "1A"; c.title = p.type[3] + " · " + topic; box.append(c); }
+  return box;
+}
+
 function sinceTs() { const sec = RANGES.find((r) => r[0] === S.range)[1]; return sec ? Date.now()/1000 - sec : null; }
 function params(extra = {}) {
   const p = new URLSearchParams();
   if (S.filter.topic) p.set("topic", S.filter.topic);
-  if (S.filter.source) p.set("source", S.filter.source);
+  if (S.logs === "only") p.set("source", S.logSrc);
+  else if (S.filter.source) p.set("source", S.filter.source);
+  if (S.logs === "hide") p.set("not_source", S.logSrc);
   if (S.q) p.set("q", S.q);
   const s = sinceTs(); if (s) p.set("since", s.toFixed(0));
   for (const [k, v] of Object.entries(extra)) p.set(k, v);
@@ -265,7 +312,9 @@ function params(extra = {}) {
 function matches(m) {
   const f = S.filter, pre = (v, p) => v === p || v.startsWith(p.replace(/\/$/, "") + "/");
   if (f.topic && !pre(m.topic, f.topic)) return false;
-  if (f.source && !pre(m.source, f.source)) return false;
+  if (f.source && S.logs !== "only" && !pre(m.source, f.source)) return false;
+  if (S.logs === "only" && !isLog(m)) return false;
+  if (S.logs === "hide" && isLog(m)) return false;
   if (S.q) { const q = S.q.toLowerCase(); if (!m.message.toLowerCase().includes(q) && !m.topic.toLowerCase().includes(q)) return false; }
   return true;
 }
@@ -275,10 +324,19 @@ function rowEl(m, isNew) {
   const r = el("div", "grid row" + (isNew ? " new" : "") + (S.sel && S.sel.id === m.id ? " sel" : ""));
   r.tabIndex = 0; r.dataset.id = m.id;
   r.append(el("span", "ts", fmtTs(m.ts)));
-  const tp = el("span", "tp", short(m.topic)); tp.title = m.topic; r.append(tp);
-  const ms = el("span", "ms"); const k = kind(m);
-  if (k) { const b = el("span", "badge", k[0]); b.style.color = k[1]; ms.append(b); }
-  ms.append(el("span", null, m.message)); r.append(ms);
+  const log = isLog(m), dev = log ? logTopic(m) : m.topic;
+  const tp = el("span", "tp"); tp.title = dev; tp.append(chipsEl(dev, m.message)); r.append(tp);
+  const ms = el("span", "ms"); ms.title = m.message;
+  if (log) {
+    const b = el("span", "badge", "LOG"); b.style.color = "var(--accent)"; b.title = "Boot log (" + m.source + ")"; ms.append(b);
+    const ip = /IP:\s*\[([^\]]*)\]/.exec(m.message), cfg = /Cfg:\s*\[([^\]]*)\]/.exec(m.message);
+    ms.append(el("span", "logv", ip || cfg ? [ip && ip[1], cfg && cfg[1]].filter(Boolean).join("  ·  ") : m.message));
+  } else {
+    const k = kind(m);
+    if (k) { const b = el("span", "badge", k[0]); b.style.color = k[1]; ms.append(b); }
+    ms.append(el("span", null, m.message));
+  }
+  r.append(ms);
   return r;
 }
 function renderRows() {
@@ -337,6 +395,14 @@ function renderChips() {
   if (S.filter.source) add("from " + S.filter.source, () => setFilter({}));
   if (S.filter.topic) add(S.filter.topic, () => setFilter({}));
   if (S.q) add(`"${S.q}"`, () => { $("q").value = ""; S.q = ""; renderChips(); load(); });
+}
+const LOGS = [["all", "Logs", "Show everything"], ["hide", "No logs", "Hide boot log messages"], ["only", "Only logs", "Show only boot log messages"]];
+function renderLogs() {
+  const box = $("logs"); box.replaceChildren();
+  for (const [v, txt, tip] of LOGS) {
+    const b = el("button", v === S.logs ? "on" : "", (v === S.logs ? "☑ " : "") + txt); b.title = tip; b.setAttribute("aria-pressed", v === S.logs);
+    b.onclick = () => { S.logs = v; localStorageSet("cockpit.logs", v); renderLogs(); load(); }; box.append(b);
+  }
 }
 function renderRanges() {
   const box = $("ranges"); box.replaceChildren();
@@ -417,6 +483,7 @@ async function loadStats() {
     $("broker").textContent = s.broker; $("uptime").textContent = fmtDur(s.uptime_s);
     $("drops").textContent = s.drops_24h; $("drops").className = s.drops_24h ? "warn" : "";
     $("total").textContent = s.total_messages.toLocaleString(); $("subs").textContent = s.subscriptions.join(", ");
+    const lg = s.subscriptions.find((t) => /\/log$/i.test(t)); if (lg) S.logSrc = lg;
     setConn(s.connected); renderBar(s);
     $("alertOut").textContent = s.alert_channels.length ? `Alerts (${s.alert_min_level}+) → ${s.alert_channels.join(" + ")}` : "Telegram alerts: off · set [ALERTS] in config";
   } catch { setConn(false); }
@@ -571,7 +638,8 @@ setInterval(() => { if (!S.paused) loadActivity(); }, 30000);
 
 (async function init() {
   try { const v = await api("/api/version"); $("ver").textContent = "v" + v.version; $("build").textContent = `MQTT Cockpit v${v.version} · build ${v.build}`; document.title = `MQTT Cockpit v${v.version}`; } catch {}
-  renderRanges(); renderQuick(); renderChips();
+  S.logs = localStorageGet("cockpit.logs") || "all";
+  renderRanges(); renderLogs(); renderQuick(); renderChips();
   await Promise.all([loadStats(), loadTopics(), loadRW(), load(), loadAlerts()]);
   connectWS();
 })();

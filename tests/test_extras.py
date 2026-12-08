@@ -105,3 +105,22 @@ def test_store_activity_and_alerts():
     s.add_alert({"topic": "t", "kind": "flood", "level": "red", "rate": 40, "since": now}, notified=True)
     a = s.alerts()[0]
     assert a["detail"]["rate"] == 40 and a["notified"]
+
+
+def test_parser_tas2_boot_log_topic_colon():
+    from cockpit.parser import parse
+    m = parse("[2026-12-08T21:20:20] Topic: [DvirHome/1Floor/LaundryRoom] IP: [192.168.30.32] Cfg: [TAS2 v4.2.1]",
+              "DvirHome/log", 1.0)
+    assert m["parsed"] and m["topic"] == "DvirHome/1Floor/LaundryRoom"
+    assert m["message"] == "IP: [192.168.30.32] Cfg: [TAS2 v4.2.1]"
+
+
+def test_query_not_source_hides_log():
+    from cockpit.store import Store
+    s = Store(":memory:")
+    base = {"recv_ts": 1.0, "raw": "", "parsed": True, "message": "x"}
+    s.add_messages([{**base, "ts": 1.0, "source": "DvirHome/Messages", "topic": "A"},
+                    {**base, "ts": 2.0, "source": "DvirHome/log", "topic": "B"}])
+    assert [r["topic"] for r in s.query(not_source="DvirHome/log")] == ["A"]
+    assert [r["topic"] for r in s.query(source="DvirHome/log")] == ["B"]
+    assert sum(s.activity(since=0, until=10, buckets=10, not_source="DvirHome/log")["counts"]) == 1

@@ -202,14 +202,16 @@ def create_app(settings: Settings | None = None, *, with_mqtt: bool = True, stor
     @app.get("/api/messages")
     def messages(topic: str | None = None, source: str | None = None, q: str | None = None,
                  since: float | None = None, until: float | None = None,
-                 before_id: int | None = None, limit: int = 200):
+                 before_id: int | None = None, limit: int = 200, not_source: str | None = None):
         return hub().store.query(topic=topic, source=source, q=q, since=since, until=until,
-                                 before_id=before_id, limit=limit)
+                                 before_id=before_id, limit=limit, not_source=not_source)
 
     @app.get("/api/export.csv")
     def export_csv(topic: str | None = None, source: str | None = None, q: str | None = None,
-                   since: float | None = None, until: float | None = None, limit: int = 2000):
-        rows = hub().store.query(topic=topic, source=source, q=q, since=since, until=until, limit=limit)
+                   since: float | None = None, until: float | None = None, limit: int = 2000,
+                   not_source: str | None = None):
+        rows = hub().store.query(topic=topic, source=source, q=q, since=since, until=until, limit=limit,
+                                 not_source=not_source)
         buf = io.StringIO()
         w = csv.writer(buf)
         w.writerow(["Timestamp", "From", "Topic", "Message"])
@@ -240,11 +242,12 @@ def create_app(settings: Settings | None = None, *, with_mqtt: bool = True, stor
 
     @app.get("/api/activity")
     def activity(since: float | None = None, until: float | None = None, buckets: int = 60,
-                 topic: str | None = None, source: str | None = None, q: str | None = None):
+                 topic: str | None = None, source: str | None = None, q: str | None = None,
+                 not_source: str | None = None):
         until = until or time.time()
         since = since or until - 86400
         return hub().store.activity(since=since, until=until, buckets=max(10, min(buckets, 240)),
-                                    topic=topic, source=source, q=q)
+                                    topic=topic, source=source, q=q, not_source=not_source)
 
     @app.get("/api/fields")
     def fields(topic: str, since: float | None = None):
