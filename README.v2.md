@@ -4,8 +4,9 @@ Designed by Guy Dvir · version shown at `/api/version`
 
 ## Run
 ```bash
-pip3 install -r requirements.txt
-python3 -m cockpit            # open http://<host>:8080  (API docs: /docs)
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m cockpit            # open http://<host>:8080  (API docs: /docs)
 ```
 Config: `config.ini`, overridden by `config.local.ini` (git-ignored — put the password there) or env vars like `COCKPIT_MQTT_PASSWORD`.
 

@@ -9,7 +9,7 @@ User=YOUR_USERNAME
 WorkingDirectory=/home/YOUR_USERNAME/MQTT_Cockpit
 # Put the password in config.local.ini or here, never in git:
 # Environment=COCKPIT_MQTT_PASSWORD=...
-ExecStart=/usr/bin/python3 -m cockpit
+ExecStart=/home/YOUR_USERNAME/MQTT_Cockpit/.venv/bin/python -m cockpit
 Restart=always
 RestartSec=5
 
