@@ -14,7 +14,8 @@ Optional sections: `[STORAGE] db_path, retention_days` · `[HTTP] host, port` ·
 
 ## Import v1 logs
 ```bash
-python3 -m cockpit.import_csv logs/mqtt_data_*.csv
+python3 -m cockpit.import_csv logs/mqtt_data_*.csv   # safe to re-run
+python3 -m cockpit.import_csv --dedupe              # remove duplicate imported rows
 ```
 
 ## Service
