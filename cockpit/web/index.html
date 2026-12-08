@@ -131,6 +131,15 @@ label.f input{min-height:38px;padding:0 10px;border-radius:8px;background:var(--
 .aitem .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);color:var(--topic)}
 footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:8px 20px;border-top:1px solid var(--line);background:var(--panel);font-size:12px;color:var(--dim)}
 footer i{font-style:italic}
+/* self-update */
+.updbtn{min-height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--accent);background:var(--accentBg);color:var(--accent2);font-size:12px;font-weight:600}
+.updbtn.bad{border-color:var(--red);background:var(--redBg);color:#FCA5A5}
+.updp{position:fixed;top:64px;left:20px;z-index:8;width:min(440px,calc(100vw - 40px));padding:16px;border-radius:10px;background:var(--card);border:1px solid var(--line2);box-shadow:0 12px 32px #000a;display:flex;flex-direction:column;gap:10px;font-size:13px}
+.updp ul{margin:0;padding-left:18px;max-height:200px;overflow:auto;color:var(--fg2)}
+.updp li{margin:2px 0}.updp li b{font-family:var(--mono);font-weight:500;color:var(--dim)}
+.updp input{min-height:36px;padding:0 10px;border-radius:8px;background:var(--bg);border:1px solid var(--line2);font:13px var(--mono);width:120px}
+.updmsg{font-size:12px;color:var(--dim)}.updmsg.err{color:#FCA5A5}.updmsg.ok{color:var(--accent2)}
+#updfoot{cursor:pointer;text-decoration:underline dotted}
 .toast{position:fixed;bottom:48px;left:50%;transform:translateX(-50%);padding:10px 16px;border-radius:8px;background:var(--card);border:1px solid var(--line2);box-shadow:0 8px 24px #0008;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
 .toast.show{opacity:1}
 .toast.err{border-color:var(--red);color:#FCA5A5}
@@ -150,6 +159,7 @@ footer i{font-style:italic}
   <div class="brand">
     <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2DD4BF" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 16 0"/><path d="M7.5 12a4.5 4.5 0 0 1 9 0"/><circle cx="12" cy="12" r="1.5" fill="#2DD4BF"/><path d="M12 14v6"/></svg>
     <h1>MQTT Cockpit</h1><span class="ver" id="ver">v…</span>
+    <button class="updbtn" id="updbtn" hidden></button>
   </div>
   <div class="pill down" id="conn" role="status" aria-live="polite"><span class="dot"></span><b id="connLabel">Connecting…</b><span class="mono dim" style="font-size:12px" id="broker"></span></div>
   <div class="stats">
@@ -224,8 +234,9 @@ footer i{font-style:italic}
 </aside>
 </div>
 
-<footer><span class="mono" id="build">MQTT Cockpit</span><i>Designed by Guy Dvir</i></footer>
+<footer><span><span class="mono" id="build">MQTT Cockpit</span> · <span class="mono" id="updfoot" title="Check GitHub for a newer version">check for updates</span></span><i>Designed by Guy Dvir</i></footer>
 </div>
+<div class="updp" id="updp" hidden role="dialog" aria-label="Update MQTT Cockpit"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -613,6 +624,68 @@ $("pub").onsubmit = async (e) => {
   finally { $("sendBtn").disabled = !S.connected; }
 };
 
+/* ---------- self-update from GitHub ---------- */
+const U = { info: null, open: false, busy: false };
+async function checkUpdate(fetch = true) {
+  try { U.info = await api("/api/update/check?fetch=" + (fetch ? 1 : 0)); } catch (e) { U.info = { error: e.message }; }
+  renderUpd();
+}
+function renderUpd() {
+  const i = U.info || {}, b = $("updbtn"), st = i.state || {};
+  b.hidden = true; b.className = "updbtn";
+  if (st.status === "rolled_back" && Date.now() / 1000 - (st.finished || 0) < 86400) { b.hidden = false; b.classList.add("bad"); b.textContent = "Update failed · rolled back"; }
+  else if (i.behind) { b.hidden = false; b.textContent = `⬆ Update available (${i.behind})`; }
+  $("updfoot").textContent = i.error ? "update check failed" : i.current ? `${i.current} · ${i.behind ? i.behind + " update(s) waiting" : "up to date"}` : "check for updates";
+  $("updfoot").title = i.error || (i.checked ? "Checked " + fmtTs(i.checked).slice(11, 16) + " · click to check again" : "");
+  if (U.open) renderUpdPanel();
+}
+function renderUpdPanel() {
+  const p = $("updp"), i = U.info || {}, st = i.state || {}; p.hidden = !U.open; if (!U.open) return;
+  p.replaceChildren();
+  const head = el("div"); head.style.cssText = "display:flex;justify-content:space-between;align-items:center";
+  head.append(el("b", null, "Update from GitHub")); const x = el("button", "btn", "✕"); x.style.minHeight = "28px"; x.setAttribute("aria-label", "Close"); x.onclick = () => { U.open = false; renderUpdPanel(); }; head.append(x); p.append(head);
+  if (i.error) { p.append(el("div", "updmsg err", i.error)); }
+  else {
+    p.append(el("div", "updmsg", `Branch ${i.branch} · running ${i.current}` + (i.behind ? ` · newest ${i.latest}` : " · this is the newest version")));
+    if (st.status === "rolled_back") p.append(el("div", "updmsg err", "Last update failed: " + (st.error || "rolled back")));
+    if (i.behind) { const ul = el("ul"); for (const c of i.changes) { const li = el("li"); li.append(el("b", null, c.commit + " "), c.title); ul.append(li); } p.append(ul); }
+    if (i.dirty) p.append(el("div", "updmsg err", "Files were edited on this machine, so updating is blocked (run git status there)."));
+    if (!i.enabled) p.append(el("div", "updmsg err", "Updates are off. Add  [UPDATE]  pin = 1234  to config.local.ini and restart."));
+  }
+  const row = el("div", "row2"); row.style.alignItems = "center";
+  const pin = el("input"); pin.type = "password"; pin.placeholder = "PIN"; pin.autocomplete = "off"; pin.setAttribute("aria-label", "Update PIN"); pin.id = "updpin";
+  const go = el("button", "send", "Update now"); go.style.cssText = "flex:1;min-height:36px";
+  go.disabled = U.busy || !i.behind || i.dirty || !i.enabled; go.onclick = () => doUpdate("/api/update");
+  const chk = el("button", "btn", "Check now"); chk.style.minHeight = "36px"; chk.onclick = async () => { chk.disabled = true; await checkUpdate(true); };
+  row.append(pin, go, chk); p.append(row);
+  if (st.prev && st.status === "ok" && !st.rollback) {
+    const rb = el("button", "btn", `Roll back to ${st.prev}`); rb.style.minHeight = "32px"; rb.disabled = U.busy || !i.enabled;
+    rb.title = "Go back to the version before the last update"; rb.onclick = () => doUpdate("/api/update/rollback"); p.append(rb);
+  }
+  p.append(el("div", "updmsg", "")); p.lastChild.id = "updmsg";
+  const err = p.querySelector(".updmsg.err"); if (!err) setTimeout(() => pin.focus(), 0);
+}
+async function doUpdate(path) {
+  const pin = $("updpin").value, msg = () => $("updmsg");
+  if (!pin) { msg().className = "updmsg err"; msg().textContent = "Enter the PIN first."; $("updpin").focus(); return; }
+  U.busy = true; msg().className = "updmsg"; msg().textContent = "Downloading…";
+  let r; try { r = await api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin }) }); }
+  catch (e) { U.busy = false; renderUpdPanel(); msg().className = "updmsg err"; msg().textContent = e.message; return; }
+  $("updmsg").textContent = `Restarting on ${r.target}… the page reloads by itself.`;
+  const end = Date.now() + 75000;
+  const poll = async () => {
+    try { const v = await (await fetch("/api/version", { cache: "no-store" })).json(); if (v.commit === r.target) { location.reload(); return; }
+          const c = await (await fetch("/api/update/check?fetch=0", { cache: "no-store" })).json();
+          if (c.state && c.state.status === "rolled_back" && c.current === r.prev) { U.busy = false; U.info = c; renderUpd(); return; } } catch {}
+    if (Date.now() < end) setTimeout(poll, 2000); else { U.busy = false; $("updmsg").className = "updmsg err"; $("updmsg").textContent = "No answer after 75 s. Check the service on the server."; }
+  };
+  setTimeout(poll, 3000);
+}
+$("updbtn").onclick = () => { U.open = !U.open; renderUpdPanel(); };
+$("updfoot").onclick = async () => { U.open = true; renderUpdPanel(); await checkUpdate(true); };
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && U.open) { U.open = false; renderUpdPanel(); } });
+setInterval(() => checkUpdate(true), 3600000);
+
 /* ---------- wiring ---------- */
 $("rows").addEventListener("click", (e) => { const r = e.target.closest(".row"); if (r) select(r.dataset.id); });
 $("rows").addEventListener("keydown", (e) => {
@@ -642,6 +715,7 @@ setInterval(() => { if (!S.paused) loadActivity(); }, 30000);
   renderRanges(); renderLogs(); renderQuick(); renderChips();
   await Promise.all([loadStats(), loadTopics(), loadRW(), load(), loadAlerts()]);
   connectWS();
+  checkUpdate(true);
 })();
 </script>
 </body>

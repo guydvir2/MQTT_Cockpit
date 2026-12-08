@@ -14,7 +14,10 @@ import io
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+import hmac
+
 from . import __author__, __build__, __version__
+from . import updater
 from .mqtt_bridge import MqttBridge
 from .parser import parse
 from .notifier import Notifier
@@ -170,6 +173,10 @@ class Hub:
                 "events": events[-50:]}
 
 
+class PinIn(BaseModel):
+    pin: str = Field(max_length=64)
+
+
 class PublishIn(BaseModel):
     topic: str = Field(min_length=1, max_length=512)
     payload: str = Field(max_length=65536)
@@ -195,9 +202,46 @@ def create_app(settings: Settings | None = None, *, with_mqtt: bool = True, stor
     def hub() -> Hub:
         return app.state.hub
 
+    commit = updater.commit()
+
     @app.get("/api/version")
     def version():
-        return {"name": "MQTT Cockpit", "version": __version__, "build": __build__, "designed_by": __author__}
+        return {"name": "MQTT Cockpit", "version": __version__, "build": __build__, "designed_by": __author__,
+                "commit": commit}
+
+    # ---- self-update ----
+    def data_dir() -> Path:
+        return Path(settings.db_path).resolve().parent
+
+    def check_pin(pin: str) -> None:
+        if not settings.update_pin:
+            raise HTTPException(403, "Updates are off: set [UPDATE] pin = ... in config.local.ini")
+        if not hmac.compare_digest(pin.encode(), settings.update_pin.encode()):
+            raise HTTPException(403, "Wrong PIN")
+
+    @app.get("/api/update/check")
+    async def update_check(fetch: bool = True):
+        try:
+            info = await asyncio.to_thread(updater.check, fetch)
+        except Exception as e:
+            return {"error": str(e), "current": commit}
+        return {**info, "enabled": bool(settings.update_pin), "state": updater.read_state(data_dir())}
+
+    @app.post("/api/update")
+    async def update_apply(p: PinIn):
+        check_pin(p.pin)
+        try:
+            return await asyncio.to_thread(updater.update, data_dir(), settings.http_port)
+        except Exception as e:
+            raise HTTPException(409, str(e))
+
+    @app.post("/api/update/rollback")
+    async def update_rollback(p: PinIn):
+        check_pin(p.pin)
+        try:
+            return await asyncio.to_thread(updater.rollback, data_dir(), settings.http_port)
+        except Exception as e:
+            raise HTTPException(409, str(e))
 
     @app.get("/api/messages")
     def messages(topic: str | None = None, source: str | None = None, q: str | None = None,

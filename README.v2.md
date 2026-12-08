@@ -44,3 +44,14 @@ min_level = red                    ; red | yellow
 cooldown_min = 15
 ```
 All alerts are kept in history (`/api/alerts`, "Recent alerts" panel).
+
+## Update button (self-update from GitHub)
+Off until you set a PIN in `config.local.ini`:
+```ini
+[UPDATE]
+pin = 1234
+```
+The header shows **Update available (n)** when GitHub has newer commits on the running branch (checked hourly, or click the footer).
+Update = `git pull --ff-only` (+ `pip install` if requirements.txt changed) and a restart. If the new version doesn't answer within 45 s,
+it goes back to the previous commit by itself. **Roll back** returns to the version before the last update.
+Refused when tracked files were edited on the machine. Needs `git` and network access to GitHub on the server.

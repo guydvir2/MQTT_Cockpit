@@ -44,6 +44,9 @@ class Settings:
     alert_min_level: str = "red"       # red | yellow
     alert_cooldown_min: int = 15
 
+    # Self-update button (off until a PIN is set in config.local.ini: [UPDATE] pin = ...)
+    update_pin: str = ""
+
     @classmethod
     def load(cls, base_dir: str | Path = ".") -> "Settings":
         base = Path(base_dir)
@@ -85,4 +88,5 @@ class Settings:
         s.telegram_chat_id = get("ALERTS", "telegram_chat_id", default=s.telegram_chat_id)
         s.alert_min_level = get("ALERTS", "min_level", default=s.alert_min_level)
         s.alert_cooldown_min = get("ALERTS", "cooldown_min", int, s.alert_cooldown_min)
+        s.update_pin = get("UPDATE", "pin", default=s.update_pin)
         return s
