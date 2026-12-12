@@ -141,6 +141,7 @@ footer i{font-style:italic}
 .updp[hidden],.updbtn[hidden]{display:none}
 .updmsg{font-size:12px;color:var(--dim)}.updmsg.err{color:#FCA5A5}.updmsg.ok{color:var(--accent2)}
 #updfoot{cursor:pointer;text-decoration:underline dotted}
+#ver{cursor:pointer}#ver:hover,#ver:focus-visible{border-color:var(--accent);color:var(--accent2)}
 .toast{position:fixed;bottom:48px;left:50%;transform:translateX(-50%);padding:10px 16px;border-radius:8px;background:var(--card);border:1px solid var(--line2);box-shadow:0 8px 24px #0008;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
 .toast.show{opacity:1}
 .toast.err{border-color:var(--red);color:#FCA5A5}
@@ -159,7 +160,7 @@ footer i{font-style:italic}
 <header>
   <div class="brand">
     <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2DD4BF" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 16 0"/><path d="M7.5 12a4.5 4.5 0 0 1 9 0"/><circle cx="12" cy="12" r="1.5" fill="#2DD4BF"/><path d="M12 14v6"/></svg>
-    <h1>MQTT Cockpit</h1><span class="ver" id="ver">v…</span>
+    <h1>MQTT Cockpit</h1><span class="ver" id="ver" role="button" tabindex="0" title="Updates from GitHub">v…</span>
     <button class="updbtn" id="updbtn" hidden></button>
   </div>
   <div class="pill down" id="conn" role="status" aria-live="polite"><span class="dot"></span><b id="connLabel">Connecting…</b><span class="mono dim" style="font-size:12px" id="broker"></span></div>
@@ -684,6 +685,8 @@ async function doUpdate(path) {
 }
 $("updbtn").onclick = () => { U.open = !U.open; renderUpdPanel(); };
 $("updfoot").onclick = async () => { U.open = true; renderUpdPanel(); await checkUpdate(true); };
+$("ver").onclick = $("updfoot").onclick;
+$("ver").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("ver").onclick(); } };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && U.open) { U.open = false; renderUpdPanel(); } });
 setInterval(() => checkUpdate(true), 3600000);
 

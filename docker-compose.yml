@@ -15,6 +15,7 @@ services:
     env_file: cockpit.env                      # UPDATER_TOKEN (secret, never in git)
     environment:
       - COCKPIT_HTTP_PORT=8090
+      - TZ=Asia/Jerusalem              # local time in logs and timestamps
     volumes:
       - ./config.local.ini:/app/config.local.ini:ro
       - ./data:/app/data
