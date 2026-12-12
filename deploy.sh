@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# deploy.sh - one-command update for a Docker Compose app.   Designed by Guy Dvir · template v1.1.0
+# deploy.sh - one-command update for a Docker Compose app.   Designed by Guy Dvir · template v1.1.0 (+ first-run defaults)
 # Pull newest code -> back up -> rebuild + recreate -> wait until healthy -> roll back if not.
 #
 #   ./deploy.sh            update the branch checked out now
@@ -44,6 +44,29 @@ if [ -z "${DEPLOY_REEXEC:-}" ]; then
 fi
 PREV="${DEPLOY_PREV:-}"
 PREV_BRANCH="${DEPLOY_PREV_BRANCH:-}"
+
+# ---- first run: files that are never in git get safe defaults (edit them later, then restart) ----
+if [ ! -e config.local.ini ]; then
+    cat > config.local.ini <<'INI'
+; MQTT Cockpit - local settings (never in git). Overrides config.ini.
+; After editing: restart the container (Portainer > mqtt-cockpit > Restart).
+
+[MQTT]
+; password =
+
+[UPDATE]
+; set a PIN to enable the Update button, e.g.  pin = 1234
+pin =
+INI
+    echo "🟡 Created config.local.ini with defaults: set [UPDATE] pin (and the MQTT password if needed), then restart"
+elif [ -d config.local.ini ]; then
+    echo "🔴 config.local.ini is a folder (Docker made it when the file was missing). Remove it: rmdir config.local.ini" >&2
+    exit 1
+fi
+if [ ! -e cockpit.env ]; then
+    ( umask 077; echo "UPDATER_TOKEN=$(python3 -c 'import secrets;print(secrets.token_hex(24))')" > cockpit.env )
+    echo "🟡 Created cockpit.env with a new updater token: run 'sudo systemctl restart app-updater' once so it knows it"
+fi
 
 # ---- step 1: backup ----
 echo "🟡 1/3  Backing up: $BACKUP_ITEMS"
